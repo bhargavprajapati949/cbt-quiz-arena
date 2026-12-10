@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { Button } from '@/components/ui/button'
-import { Timer, User, FileText, Moon, Sun, LogOut } from 'lucide-vue-next'
+import { Timer, FileText, Moon, Sun, LogOut } from 'lucide-vue-next'
 
 const store = useTestSessionStore()
 
@@ -28,18 +28,22 @@ const openSubmitDialog = () => {
 <template>
   <header class="no-print sticky top-0 z-50 w-full border-b bg-background shadow-sm">
     <div class="flex h-14 items-center justify-between px-4 gap-2">
-      <!-- Left: Profile -->
+      <!-- Left: App Brand -->
       <div class="flex items-center gap-2 shrink-0">
-        <div class="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <User class="h-4 w-4" />
+        <div class="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <FileText class="h-4 w-4" />
         </div>
-        <span class="text-sm font-medium hidden sm:inline">Candidate</span>
+        <span class="text-sm font-semibold hidden md:inline">CBT Quiz Arena</span>
       </div>
 
-      <!-- Center: Title -->
-      <div class="flex items-center gap-2 min-w-0">
-        <FileText class="h-4 w-4 text-muted-foreground shrink-0" />
-        <span class="text-sm font-semibold sm:text-base truncate">CBT Quiz Arena</span>
+      <!-- Center: Quiz Name -->
+      <div class="flex items-center justify-center min-w-0">
+        <span
+          class="text-sm font-semibold sm:text-base truncate"
+          :title="store.config.title || 'Quiz'"
+        >
+          {{ store.config.title || 'Quiz' }}
+        </span>
       </div>
 
       <!-- Right: Controls -->

@@ -55,8 +55,20 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
     }
   }
 
+  const rawTitle = record.title ?? record.testName ?? record.name
+  const normalizedTitle =
+    typeof rawTitle === 'string' && rawTitle.trim() !== '' ? rawTitle.trim() : undefined
+
+  const config: QuizConfig = {
+    ...(record as unknown as QuizConfig),
+    ...(normalizedTitle ? { title: normalizedTitle } : {}),
+  }
+  if (!normalizedTitle) {
+    delete config.title
+  }
+
   return {
     ok: true,
-    config: data as QuizConfig,
+    config,
   }
 }

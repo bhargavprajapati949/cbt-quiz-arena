@@ -96,7 +96,9 @@ export function useCbtEngine() {
   const initializeTest = (config: QuizConfig, enableNegativeMarking: boolean) => {
     store.isActive = true;
     store.isCompleted = false;
+    const trimmedTitle = config.title?.trim();
     store.config = {
+      ...(trimmedTitle ? { title: trimmedTitle } : {}),
       duration: config.duration,
       enableNegativeMarking
     };

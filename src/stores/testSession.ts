@@ -7,7 +7,8 @@ import { QuestionStatus } from '../types';
 export const useTestSessionStore = defineStore('testSession', () => {
   const isActive = ref<boolean>(false);
   const isCompleted = ref<boolean>(false);
-  const config = ref<{ duration: number; enableNegativeMarking: boolean }>({
+  const config = ref<{ title?: string; duration: number; enableNegativeMarking: boolean }>({
+    title: undefined,
     duration: 0,
     enableNegativeMarking: false,
   });
@@ -81,7 +82,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
   const clearSession = () => {
     isActive.value = false;
     isCompleted.value = false;
-    config.value = { duration: 0, enableNegativeMarking: false };
+    config.value = { title: undefined, duration: 0, enableNegativeMarking: false };
     questions.value = [];
     attempts.value = {};
     currentIndex.value = 0;

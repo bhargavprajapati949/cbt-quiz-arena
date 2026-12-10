@@ -1,7 +1,9 @@
 import type { ExportedResultPayload } from '@/types'
+import { buildResultFileBaseName } from '@/lib/resultFilename'
 
 const DATA_SCRIPT_PATTERN = /(<script\s+id=["']quiz-result-data["'][^>]*>)[\s\S]*?(<\/script>)/i
 const HTML_TAG_PATTERN = /<html([^>]*)>/i
+const TITLE_TAG_PATTERN = /<title>[\s\S]*?<\/title>/i
 
 /**
  * Serializes JSON so it can be embedded safely inside an HTML <script> element.
@@ -13,17 +15,11 @@ const serializeForInlineScript = (payload: ExportedResultPayload): string => {
     .replace(/\u2029/g, '\\u2029')
 }
 
-/**
- * Formats a timestamped filename for the exported interactive HTML report.
- */
-const buildFilename = (date: Date): string => {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const yyyy = date.getFullYear()
-  const mm = pad(date.getMonth() + 1)
-  const dd = pad(date.getDate())
-  const hh = pad(date.getHours())
-  const min = pad(date.getMinutes())
-  return `quiz-result-${yyyy}-${mm}-${dd}_${hh}-${min}.html`
+const escapeHtmlText = (value: string): string => {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
 }
 
 /**
@@ -58,6 +54,14 @@ export async function exportInteractiveHtml(
     (_match, openTag: string, closeTag: string) => `${openTag}${safeJson}${closeTag}`
   )
 
+  const pageTitle = payload.config.title
+    ? `${payload.config.title} — Saved Results`
+    : 'CBT Quiz Arena — Saved Results'
+  outputHtml = outputHtml.replace(
+    TITLE_TAG_PATTERN,
+    () => `<title>${escapeHtmlText(pageTitle)}</title>`
+  )
+
   if (fullPayload.isDarkMode) {
     outputHtml = outputHtml.replace(HTML_TAG_PATTERN, (_match, attrs: string) => {
       if (/\bclass=["'][^"']*["']/i.test(attrs)) {
@@ -74,7 +78,7 @@ export async function exportInteractiveHtml(
   try {
     const link = document.createElement('a')
     link.href = url
-    link.download = buildFilename(now)
+    link.download = `${buildResultFileBaseName(payload.config.title, now)}.html`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)

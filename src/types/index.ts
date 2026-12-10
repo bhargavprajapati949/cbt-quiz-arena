@@ -7,6 +7,7 @@ export interface RawQuestion {
 }
 
 export interface QuizConfig {
+  title?: string; // Optional short test name or subject
   duration: number; // in minutes
   questions: RawQuestion[];
 }
@@ -35,6 +36,7 @@ export interface SessionState {
   isActive: boolean;
   isCompleted: boolean;
   config: {
+    title?: string;
     duration: number;
     enableNegativeMarking: boolean;
   };
@@ -50,6 +52,7 @@ export interface ExportedResultPayload {
   exportedAt: string;
   isDarkMode: boolean;
   config: {
+    title?: string;
     duration: number;
     enableNegativeMarking: boolean;
   };

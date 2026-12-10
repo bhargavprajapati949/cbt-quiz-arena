@@ -46,6 +46,7 @@ const sourceLabel = ref<string>('')
 const loadedRemoteUrl = ref<string>('')
 const remoteUrlInput = ref<string>('')
 
+const testName = ref<string>('')
 const duration = ref<number>(60)
 const enableNegativeMarking = ref<boolean>(false)
 const showResumeDialog = ref<boolean>(false)
@@ -104,6 +105,7 @@ const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
     remoteFetchError.value = ''
   }
 
+  testName.value = payload.config.title ?? ''
   if (payload.config.duration) {
     duration.value = payload.config.duration
   }
@@ -118,6 +120,7 @@ const handleLoadDemoQuiz = async () => {
     sourceLabel.value = 'Demo Quiz'
     loadedRemoteUrl.value = ''
     remoteFetchError.value = ''
+    testName.value = config.title ?? 'Demo Quiz'
     if (config.duration) {
       duration.value = config.duration
     }
@@ -129,6 +132,7 @@ const clearLoadedQuiz = () => {
   activeSourceMethod.value = null
   sourceLabel.value = ''
   loadedRemoteUrl.value = ''
+  testName.value = ''
 }
 
 const handleClearIfActive = (methodId: QuizInputMethodId) => {
@@ -178,7 +182,7 @@ const dismissRemoteError = () => {
   remoteFetchError.value = ''
 }
 
-const aiPrompt = `Generate a JSON quiz file in the following format. The JSON should have a "duration" field (test duration in minutes) and a "questions" array. Each question object should have:
+const aiPrompt = `Generate a JSON quiz file in the following format. The JSON should have an optional "title" field (a short test name or subject, e.g., "Mathematics", "Science"), a "duration" field (test duration in minutes), and a "questions" array. Each question object should have:
 - "id": a unique number
 - "question": the question text (supports Markdown and LaTeX math with $..$ for inline and $$...$$ for display)
 - "options": an object with keys like "A", "B", "C", "D" and their text values. Use an empty object {} for subjective questions.
@@ -186,6 +190,7 @@ const aiPrompt = `Generate a JSON quiz file in the following format. The JSON sh
 
 Example:
 {
+  "title": "Basic Arithmetic",
   "duration": 60,
   "questions": [
     {
@@ -199,6 +204,7 @@ Example:
 
 const startTest = () => {
   if (!quizData.value) return
+  quizData.value.title = testName.value.trim() || undefined
   quizData.value.duration = duration.value
   initializeTest(quizData.value, enableNegativeMarking.value)
   router.push('/test')
@@ -356,6 +362,20 @@ const copyPrompt = async () => {
           <CardTitle>Test Configuration</CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <div>
+            <Label
+              for="test-name"
+              class="mb-2 block"
+            >Test Name (optional)</Label>
+            <Input
+              id="test-name"
+              v-model="testName"
+              type="text"
+              maxlength="100"
+              placeholder="e.g. Mathematics Mock Test"
+            />
+          </div>
+
           <div class="grid sm:grid-cols-2 gap-4">
             <div>
               <Label

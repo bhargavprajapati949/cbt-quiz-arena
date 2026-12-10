@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { QuestionStatus } from '@/types'
+import { buildResultFileBaseName } from '@/lib/resultFilename'
 import MarkdownIt from 'markdown-it'
 import katex from 'katex'
 import DOMPurify from 'dompurify'
@@ -224,14 +225,26 @@ const formattedExportDate = computed(() => {
 })
 
 const handlePrint = () => {
+  const previousTitle = document.title
+  let restored = false
+  const restoreTitle = () => {
+    if (restored) return
+    restored = true
+    document.title = previousTitle
+    window.removeEventListener('afterprint', restoreTitle)
+  }
+
+  document.title = buildResultFileBaseName(store.config.title)
+  window.addEventListener('afterprint', restoreTitle)
   window.print()
+  setTimeout(restoreTitle, 1000)
 }
 </script>
 
 <template>
   <div class="min-h-screen bg-background">
     <!-- Sticky header with dark mode toggle and result actions -->
-    <PageHeader title="Test Results">
+    <PageHeader title="CBT Quiz Arena">
       <template #actions>
         <Button
           v-if="!standalone"
@@ -264,12 +277,17 @@ const handlePrint = () => {
     </PageHeader>
 
     <div class="container max-w-5xl mx-auto py-6 px-4">
-      <p
-        v-if="standalone && formattedExportDate"
-        class="text-xs text-muted-foreground mb-4"
-      >
-        Saved interactive result exported on {{ formattedExportDate }}
-      </p>
+      <div class="mb-6">
+        <h1 class="text-2xl font-bold text-foreground tracking-tight">
+          {{ store.config.title || 'Quiz' }} - Result
+        </h1>
+        <p
+          v-if="standalone && formattedExportDate"
+          class="text-xs text-muted-foreground mt-1"
+        >
+          Saved interactive result exported on {{ formattedExportDate }}
+        </p>
+      </div>
 
       <!-- Score Summary Cards -->
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-8">

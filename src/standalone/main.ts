@@ -35,6 +35,9 @@ if (initialPayload) {
   if (typeof initialPayload.isDarkMode === 'boolean') {
     store.isDarkMode = initialPayload.isDarkMode
   }
+  if (store.config.title) {
+    document.title = `${store.config.title} — Saved Results`
+  }
 }
 
 app.mount('#app')
