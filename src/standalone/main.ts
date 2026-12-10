@@ -1,0 +1,40 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import StandaloneApp from './StandaloneApp.vue'
+import { useTestSessionStore } from '@/stores/testSession'
+import type { ExportedResultPayload } from '@/types'
+import '@/style.css'
+
+let exportedAt: string | undefined
+
+const pinia = createPinia()
+// Intentionally omit pinia-plugin-persistedstate so opened HTML files stay
+// isolated from each other and never overwrite live sessions in localStorage.
+
+let initialPayload: Partial<ExportedResultPayload> | null = null
+const dataEl = document.getElementById('quiz-result-data')
+if (dataEl?.textContent) {
+  try {
+    initialPayload = JSON.parse(dataEl.textContent) as Partial<ExportedResultPayload>
+    exportedAt = initialPayload.exportedAt
+  } catch (error) {
+    console.error('Failed to parse embedded quiz result data:', error)
+  }
+}
+
+const app = createApp(StandaloneApp, { exportedAt })
+app.use(pinia)
+
+if (initialPayload) {
+  const store = useTestSessionStore()
+  store.isActive = true
+  store.isCompleted = true
+  store.config = initialPayload.config ?? { duration: 0, enableNegativeMarking: false }
+  store.questions = initialPayload.questions ?? []
+  store.attempts = initialPayload.attempts ?? {}
+  if (typeof initialPayload.isDarkMode === 'boolean') {
+    store.isDarkMode = initialPayload.isDarkMode
+  }
+}
+
+app.mount('#app')

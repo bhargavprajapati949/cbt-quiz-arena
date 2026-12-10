@@ -16,10 +16,27 @@ export const useTestSessionStore = defineStore('testSession', () => {
   const currentIndex = ref<number>(0);
   const timeRemainingSec = ref<number>(0);
 
+  const safeGetTheme = (): string | null => {
+    try {
+      return localStorage.getItem('theme');
+    } catch {
+      return null;
+    }
+  };
+
+  const safeSetTheme = (theme: 'dark' | 'light'): void => {
+    try {
+      localStorage.setItem('theme', theme);
+    } catch {
+      // Ignore storage errors in restricted contexts (e.g. file://)
+    }
+  };
+
   // Dark mode – persisted and synced to <html class="dark">
+  const savedTheme = safeGetTheme();
   const isDarkMode = ref<boolean>(
-    localStorage.getItem('theme') === 'dark' ||
-    (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    savedTheme === 'dark' ||
+    (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
   );
 
   // Controls the global Submit Confirmation Dialog
@@ -28,7 +45,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
   // Sync dark class to document root whenever isDarkMode changes
   watch(isDarkMode, (val) => {
     document.documentElement.classList.toggle('dark', val);
-    localStorage.setItem('theme', val ? 'dark' : 'light');
+    safeSetTheme(val ? 'dark' : 'light');
   }, { immediate: true });
 
   // Session stats – derived from current attempts

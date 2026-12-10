@@ -43,3 +43,16 @@ export interface SessionState {
   currentIndex: number;
   timeRemainingSec: number;
 }
+
+// 5. Standalone Interactive HTML Export Payload
+export interface ExportedResultPayload {
+  version: 1;
+  exportedAt: string;
+  isDarkMode: boolean;
+  config: {
+    duration: number;
+    enableNegativeMarking: boolean;
+  };
+  questions: RawQuestion[];
+  attempts: Record<string | number, AttemptRecord>;
+}
