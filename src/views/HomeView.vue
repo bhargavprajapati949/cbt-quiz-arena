@@ -23,13 +23,21 @@ import {
   type LoadedQuizPayload,
   type QuizInputMethodId,
 } from '@/components/home/quizInputMethods'
-import { Play, Trash2, AlertTriangle, Clock, Copy, Check, X, FileInput } from 'lucide-vue-next'
+import { Play, Trash2, AlertTriangle, Clock, Copy, Check, X, FileInput, Sparkles, Loader2 } from 'lucide-vue-next'
+
+const DEMO_QUIZ_URL =
+  'https://raw.githubusercontent.com/bhargavprajapati949/cbt-quiz-arena/refs/heads/main/quiz.json'
 
 const router = useRouter()
 const route = useRoute()
 const store = useTestSessionStore()
 const { initializeTest, discardTest } = useCbtEngine()
 const { isLoading: isRemoteLoading, fetchError: remoteFetchError, loadFromUrl } = useRemoteQuiz()
+const {
+  isLoading: isDemoLoading,
+  fetchError: demoFetchError,
+  loadFromUrl: loadDemoFromUrl,
+} = useRemoteQuiz()
 
 const activeMethodId = ref<QuizInputMethodId>('file')
 const quizData = ref<QuizConfig | null>(null)
@@ -90,6 +98,7 @@ const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
   activeSourceMethod.value = payload.methodId
   sourceLabel.value = payload.sourceLabel
   loadedRemoteUrl.value = payload.sourceUrl ?? ''
+  demoFetchError.value = ''
 
   if (payload.methodId !== 'link') {
     remoteFetchError.value = ''
@@ -97,6 +106,21 @@ const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
 
   if (payload.config.duration) {
     duration.value = payload.config.duration
+  }
+}
+
+const handleLoadDemoQuiz = async () => {
+  if (isDemoLoading.value) return
+  const config = await loadDemoFromUrl(DEMO_QUIZ_URL)
+  if (config) {
+    quizData.value = config
+    activeSourceMethod.value = null
+    sourceLabel.value = 'Demo Quiz'
+    loadedRemoteUrl.value = ''
+    remoteFetchError.value = ''
+    if (config.duration) {
+      duration.value = config.duration
+    }
   }
 }
 
@@ -209,6 +233,36 @@ const copyPrompt = async () => {
         </h1>
         <p class="mt-2 text-muted-foreground">
           Upload a JSON file, load from a link, or paste quiz JSON directly to begin.
+        </p>
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <span class="text-xs sm:text-sm text-muted-foreground">
+            Just exploring?
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="gap-1.5"
+            :disabled="isDemoLoading"
+            @click="handleLoadDemoQuiz"
+          >
+            <Loader2
+              v-if="isDemoLoading"
+              class="h-3.5 w-3.5 animate-spin"
+            />
+            <Sparkles
+              v-else
+              class="h-3.5 w-3.5 text-amber-500"
+            />
+            {{ isDemoLoading ? 'Loading Demo Quiz...' : 'Load Demo Quiz' }}
+          </Button>
+        </div>
+        <p
+          v-if="demoFetchError && !isDemoLoading"
+          class="mt-2 text-xs text-red-600 dark:text-red-400 flex items-center justify-center gap-1"
+        >
+          <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+          <span>{{ demoFetchError }}</span>
         </p>
       </div>
 
