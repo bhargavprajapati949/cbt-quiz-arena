@@ -1,16 +1,18 @@
 import { ref } from 'vue'
 import type { QuizConfig } from '@/types'
+import { validateQuizSchema } from '@/lib/quizValidator'
 
 export function useRemoteQuiz() {
   const isLoading = ref<boolean>(false)
   const fetchError = ref<string>('')
 
   const loadFromUrl = async (url: string): Promise<QuizConfig | null> => {
+    const trimmedUrl = url.trim()
     isLoading.value = true
     fetchError.value = ''
 
     // Validate URL format — must be absolute http(s) URL
-    if (!url || !/^https?:\/\//i.test(url)) {
+    if (!trimmedUrl || !/^https?:\/\//i.test(trimmedUrl)) {
       fetchError.value =
         'Invalid URL. Please provide a fully-qualified URL starting with https:// or http://.'
       isLoading.value = false
@@ -19,7 +21,7 @@ export function useRemoteQuiz() {
 
     let response: Response
     try {
-      response = await fetch(url)
+      response = await fetch(trimmedUrl)
     } catch {
       fetchError.value =
         'Network error: Unable to reach the URL. This may be caused by CORS restrictions, a firewall, or an invalid address. Please check the URL and try again.'
@@ -43,28 +45,15 @@ export function useRemoteQuiz() {
       return null
     }
 
-    // Schema validation
-    if (
-      typeof data !== 'object' ||
-      data === null ||
-      !('questions' in data) ||
-      !Array.isArray((data as Record<string, unknown>).questions)
-    ) {
-      fetchError.value =
-        'Invalid quiz format: The JSON file is missing a "questions" array. Please check the file format matches the required schema.'
-      isLoading.value = false
-      return null
-    }
-
-    const config = data as QuizConfig
-    if (config.questions.length === 0) {
-      fetchError.value = 'The quiz file contains no questions. Please provide a non-empty quiz.'
+    const validation = validateQuizSchema(data)
+    if (!validation.ok) {
+      fetchError.value = validation.error
       isLoading.value = false
       return null
     }
 
     isLoading.value = false
-    return config
+    return validation.config
   }
 
   return { isLoading, fetchError, loadFromUrl }

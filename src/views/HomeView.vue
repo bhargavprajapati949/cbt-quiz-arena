@@ -18,7 +18,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Upload, Play, Trash2, AlertTriangle, Clock, Copy, Check, Loader2, Link, X } from 'lucide-vue-next'
+import {
+  QUIZ_INPUT_METHODS,
+  type LoadedQuizPayload,
+  type QuizInputMethodId,
+} from '@/components/home/quizInputMethods'
+import { Play, Trash2, AlertTriangle, Clock, Copy, Check, X, FileInput } from 'lucide-vue-next'
 
 const router = useRouter()
 const route = useRoute()
@@ -26,15 +31,39 @@ const store = useTestSessionStore()
 const { initializeTest, discardTest } = useCbtEngine()
 const { isLoading: isRemoteLoading, fetchError: remoteFetchError, loadFromUrl } = useRemoteQuiz()
 
+const activeMethodId = ref<QuizInputMethodId>('file')
 const quizData = ref<QuizConfig | null>(null)
+const activeSourceMethod = ref<QuizInputMethodId | null>(null)
+const sourceLabel = ref<string>('')
+const loadedRemoteUrl = ref<string>('')
+const remoteUrlInput = ref<string>('')
+
 const duration = ref<number>(60)
 const enableNegativeMarking = ref<boolean>(false)
-const fileName = ref<string>('')
-const fileError = ref<string>('')
-const isDragging = ref<boolean>(false)
 const showResumeDialog = ref<boolean>(false)
 const promptCopied = ref<boolean>(false)
-const remoteLoadUrl = ref<string>('')
+
+const activeMethod = computed(
+  () => QUIZ_INPUT_METHODS.find((m) => m.id === activeMethodId.value) ?? QUIZ_INPUT_METHODS[0]
+)
+
+const activeMethodProps = computed(() => {
+  switch (activeMethodId.value) {
+    case 'link':
+      return {
+        url: remoteUrlInput.value,
+        isLoading: isRemoteLoading.value,
+        errorMessage: remoteFetchError.value,
+      }
+    case 'json':
+      return {
+        activeSourceMethod: activeSourceMethod.value,
+      }
+    case 'file':
+    default:
+      return {}
+  }
+})
 
 const hasActiveSession = computed(() => store.isActive && !store.isCompleted)
 
@@ -46,23 +75,68 @@ const resumeTimeFormatted = computed(() => {
 })
 
 onMounted(async () => {
-  // Production-ready flow:
-  // If the user has an active session, show the dialog IMMEDIATELY.
-  // Do not block the UI waiting for a remote fetch, and do not waste bandwidth 
-  // if they intend to resume the old test.
+  // If the user has an active session, show the resume dialog immediately
+  // before attempting any remote fetch.
   if (hasActiveSession.value) {
     showResumeDialog.value = true
     return
   }
 
-  // If no active session, proceed to check for remote URL
   await checkAndLoadRemoteQuiz()
 })
 
+const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
+  quizData.value = payload.config
+  activeSourceMethod.value = payload.methodId
+  sourceLabel.value = payload.sourceLabel
+  loadedRemoteUrl.value = payload.sourceUrl ?? ''
+
+  if (payload.methodId !== 'link') {
+    remoteFetchError.value = ''
+  }
+
+  if (payload.config.duration) {
+    duration.value = payload.config.duration
+  }
+}
+
+const clearLoadedQuiz = () => {
+  quizData.value = null
+  activeSourceMethod.value = null
+  sourceLabel.value = ''
+  loadedRemoteUrl.value = ''
+}
+
+const handleClearIfActive = (methodId: QuizInputMethodId) => {
+  if (activeSourceMethod.value === methodId) {
+    clearLoadedQuiz()
+  }
+}
+
+const extractUrlLabel = (url: string): string => {
+  try {
+    const parts = new URL(url).pathname.split('/').filter(Boolean)
+    return parts[parts.length - 1] || 'Remote Quiz'
+  } catch {
+    return 'Remote Quiz'
+  }
+}
+
+const handleLoadUrl = async (url: string) => {
+  remoteUrlInput.value = url
+  const config = await loadFromUrl(url)
+  if (config) {
+    applyLoadedQuiz({
+      methodId: 'link',
+      config,
+      sourceLabel: extractUrlLabel(url),
+      sourceUrl: url,
+    })
+  }
+}
+
 const checkAndLoadRemoteQuiz = async () => {
-  // Check for ?test= query parameter
-  // In hash mode, vue-router expects the query after the hash (e.g. /#/?test=...)
-  // But users often put it before the hash (e.g. /?test=...#/). We check both.
+  // Check for ?test= query parameter (supports both /#/?test=... and /?test=...#/)
   let testUrl = route.query.test as string | undefined
   if (!testUrl) {
     const searchParams = new URLSearchParams(window.location.search)
@@ -70,21 +144,14 @@ const checkAndLoadRemoteQuiz = async () => {
   }
 
   if (typeof testUrl === 'string' && testUrl.trim() !== '') {
-    remoteLoadUrl.value = testUrl
-    const config = await loadFromUrl(testUrl)
-    if (config) {
-      quizData.value = config
-      try {
-        const urlParts = new URL(testUrl).pathname.split('/')
-        fileName.value = urlParts[urlParts.length - 1] || 'Remote Quiz'
-      } catch {
-        fileName.value = 'Remote Quiz'
-      }
-      if (config.duration) {
-        duration.value = config.duration
-      }
-    }
+    activeMethodId.value = 'link'
+    remoteUrlInput.value = testUrl
+    await handleLoadUrl(testUrl)
   }
+}
+
+const dismissRemoteError = () => {
+  remoteFetchError.value = ''
 }
 
 const aiPrompt = `Generate a JSON quiz file in the following format. The JSON should have a "duration" field (test duration in minutes) and a "questions" array. Each question object should have:
@@ -106,51 +173,6 @@ Example:
   ]
 }`
 
-const processFile = (file: File) => {
-  fileError.value = ''
-  if (!file.name.endsWith('.json')) {
-    fileError.value = 'Please upload a valid .json file.'
-    return
-  }
-
-  const reader = new FileReader()
-  reader.onload = (e) => {
-    try {
-      const parsed = JSON.parse(e.target?.result as string) as QuizConfig
-      if (!parsed.questions || !Array.isArray(parsed.questions)) {
-        fileError.value = 'Invalid JSON format: "questions" array is missing.'
-        return
-      }
-      quizData.value = parsed
-      fileName.value = file.name
-      if (parsed.duration) {
-        duration.value = parsed.duration
-      }
-      // Clear remote state if manual upload occurs
-      remoteLoadUrl.value = ''
-      remoteFetchError.value = ''
-    } catch {
-      fileError.value = 'Failed to parse JSON file. Please check the format.'
-    }
-  }
-  reader.readAsText(file)
-}
-
-const handleFileInput = (event: Event) => {
-  const input = event.target as HTMLInputElement
-  if (input.files?.[0]) {
-    processFile(input.files[0])
-  }
-}
-
-const handleDrop = (event: DragEvent) => {
-  isDragging.value = false
-  const file = event.dataTransfer?.files[0]
-  if (file) {
-    processFile(file)
-  }
-}
-
 const startTest = () => {
   if (!quizData.value) return
   quizData.value.duration = duration.value
@@ -166,19 +188,7 @@ const resumeTest = () => {
 const discardAndRestart = async () => {
   discardTest()
   showResumeDialog.value = false
-  // Now that the old test is cleared, fetch the remote one if pending in URL
   await checkAndLoadRemoteQuiz()
-}
-
-const clearRemoteQuiz = () => {
-  remoteLoadUrl.value = ''
-  quizData.value = null
-  fileName.value = ''
-}
-
-const dismissRemoteError = () => {
-  remoteFetchError.value = ''
-  remoteLoadUrl.value = ''
 }
 
 const copyPrompt = async () => {
@@ -198,129 +208,87 @@ const copyPrompt = async () => {
           CBT Quiz Arena
         </h1>
         <p class="mt-2 text-muted-foreground">
-          Upload a JSON quiz file to begin your Computer Based Test simulation.
+          Upload a JSON file, load from a link, or paste quiz JSON directly to begin.
         </p>
       </div>
 
-      <!-- Remote Loading State -->
-      <Card
-        v-if="isRemoteLoading"
-        class="mb-6"
-      >
-        <CardContent class="pt-6 pb-6">
-          <div class="flex flex-col items-center justify-center gap-3 py-4 text-center">
-            <Loader2 class="h-8 w-8 text-primary animate-spin" />
-            <p class="text-sm font-medium text-foreground">
-              Loading quiz from URL…
-            </p>
-            <p class="text-xs text-muted-foreground max-w-sm break-all">
-              {{ remoteLoadUrl }}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      <!-- Remote Fetch Error -->
-      <div
-        v-if="remoteFetchError && !isRemoteLoading"
-        class="mb-6 rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-destructive"
-      >
-        <div class="flex items-start gap-3">
-          <AlertTriangle class="h-5 w-5 shrink-0 mt-0.5" />
-          <div class="flex-1">
-            <h5 class="text-sm font-semibold mb-1 leading-none tracking-tight">
-              Failed to Load Remote Quiz
-            </h5>
-            <p class="text-sm text-destructive/90">
-              {{ remoteFetchError }}
-            </p>
-          </div>
-          <button
-            class="text-destructive/70 hover:text-destructive transition-colors"
-            @click="dismissRemoteError"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <!-- File Upload Card (shown unless actively loading from remote) -->
-      <Card
-        v-if="!isRemoteLoading"
-        class="mb-6"
-      >
-        <CardHeader>
+      <!-- Import Quiz Card with Extensible Input Method Tabs -->
+      <Card class="mb-6">
+        <CardHeader class="pb-4">
           <CardTitle class="flex items-center gap-2">
-            <Upload class="h-5 w-5" />
+            <FileInput class="h-5 w-5" />
             Import Quiz
           </CardTitle>
           <CardDescription>
-            Drag and drop your JSON quiz file or click to browse.
+            {{ activeMethod.description }}
           </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <!-- Remote source badge -->
+
+          <!-- Method Selector -->
           <div
-            v-if="remoteLoadUrl && quizData && !remoteFetchError"
-            class="mb-4 flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+            class="flex flex-wrap gap-1.5 rounded-lg bg-muted p-1 mt-3"
+            role="tablist"
+            aria-label="Quiz input methods"
           >
-            <Link class="h-4 w-4 shrink-0 text-primary" />
-            <span
-              class="flex-1 break-all line-clamp-1"
-              :title="remoteLoadUrl"
+            <button
+              v-for="method in QUIZ_INPUT_METHODS"
+              :key="method.id"
+              type="button"
+              role="tab"
+              :aria-selected="activeMethodId === method.id"
+              class="flex-1 min-w-[105px] flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs sm:text-sm font-medium transition-all"
+              :class="activeMethodId === method.id
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'"
+              @click="activeMethodId = method.id"
             >
-              Loaded from: <strong class="text-foreground">{{ remoteLoadUrl }}</strong>
-            </span>
+              <component
+                :is="method.icon"
+                class="h-4 w-4 shrink-0"
+              />
+              <span class="truncate">{{ method.label }}</span>
+            </button>
+          </div>
+        </CardHeader>
+
+        <CardContent class="space-y-4">
+          <KeepAlive>
+            <component
+              :is="activeMethod.component"
+              v-bind="activeMethodProps"
+              @loaded="applyLoadedQuiz"
+              @clear-if-active="handleClearIfActive"
+              @update:url="(val: string) => { remoteUrlInput = val }"
+              @load-url="handleLoadUrl"
+              @dismiss-error="dismissRemoteError"
+            />
+          </KeepAlive>
+
+          <!-- Loaded Quiz Summary Banner -->
+          <div
+            v-if="quizData"
+            class="flex items-start justify-between gap-2 p-3 bg-green-50 border border-green-200 dark:bg-green-950/30 dark:border-green-800 rounded-lg"
+          >
+            <div class="min-w-0">
+              <p class="text-sm text-green-800 dark:text-green-300 font-medium">
+                ✓ Loaded "{{ sourceLabel }}" — {{ quizData.questions.length }} questions
+              </p>
+              <p
+                v-if="loadedRemoteUrl"
+                class="text-xs text-green-700/80 dark:text-green-400/80 break-all mt-0.5"
+              >
+                Source: {{ loadedRemoteUrl }}
+              </p>
+            </div>
             <Button
+              type="button"
               variant="ghost"
               size="icon"
-              class="h-6 w-6 rounded-full hover:bg-muted"
-              @click="clearRemoteQuiz"
+              class="h-6 w-6 shrink-0 rounded-full text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-900/50"
+              aria-label="Clear loaded quiz"
+              @click="clearLoadedQuiz"
             >
               <X class="h-3.5 w-3.5" />
             </Button>
-          </div>
-
-          <div
-            class="relative border-2 border-dashed rounded-lg p-8 text-center transition-colors cursor-pointer"
-            :class="isDragging ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'"
-            @dragover.prevent="isDragging = true"
-            @dragleave="isDragging = false"
-            @drop.prevent="handleDrop"
-            @click="($refs.fileInput as HTMLInputElement)?.click()"
-          >
-            <input
-              ref="fileInput"
-              type="file"
-              accept=".json"
-              class="hidden"
-              @change="handleFileInput"
-            >
-            <Upload class="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
-            <p class="text-sm text-muted-foreground">
-              <span class="font-semibold text-foreground">Click to upload</span>
-              or drag and drop
-            </p>
-            <p class="text-xs text-muted-foreground mt-1">
-              JSON files only
-            </p>
-          </div>
-
-          <p
-            v-if="fileError"
-            class="mt-3 text-sm text-red-600 flex items-center gap-1.5"
-          >
-            <AlertTriangle class="h-4 w-4" />
-            {{ fileError }}
-          </p>
-
-          <div
-            v-if="quizData"
-            class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg"
-          >
-            <p class="text-sm text-green-800 font-medium">
-              ✓ Loaded "{{ fileName }}" — {{ quizData.questions.length }} questions
-            </p>
           </div>
         </CardContent>
       </Card>
@@ -377,7 +345,7 @@ const copyPrompt = async () => {
         <CardHeader>
           <CardTitle>AI Prompt Generator</CardTitle>
           <CardDescription>
-            Copy this prompt and use it with ChatGPT, Gemini, or any LLM to generate a compatible quiz JSON.
+            Copy this prompt, generate a quiz with ChatGPT, Gemini, or any LLM, and paste the output directly in the <strong>Paste JSON</strong> tab.
           </CardDescription>
         </CardHeader>
         <CardContent>

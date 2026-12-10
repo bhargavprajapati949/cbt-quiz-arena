@@ -1,0 +1,139 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { AlertTriangle, Check, Copy, Link, Loader2, X } from 'lucide-vue-next'
+
+const props = withDefaults(defineProps<{
+  url: string
+  isLoading?: boolean
+  errorMessage?: string
+}>(), {
+  isLoading: false,
+  errorMessage: '',
+})
+
+const emit = defineEmits<{
+  'update:url': [value: string]
+  loadUrl: [url: string]
+  dismissError: []
+}>()
+
+const shareCopied = ref<boolean>(false)
+
+const trimmedUrl = computed(() => props.url.trim())
+const isValidHttpUrl = computed(() => /^https?:\/\/\S+$/i.test(trimmedUrl.value))
+
+const shareableUrl = computed(() => {
+  if (!isValidHttpUrl.value) return ''
+  return `${window.location.origin}${window.location.pathname}#/?test=${encodeURIComponent(trimmedUrl.value)}`
+})
+
+const handleLoad = () => {
+  if (!trimmedUrl.value || props.isLoading) return
+  emit('loadUrl', trimmedUrl.value)
+}
+
+const copyShareLink = async () => {
+  if (!shareableUrl.value) return
+  await navigator.clipboard.writeText(shareableUrl.value)
+  shareCopied.value = true
+  setTimeout(() => {
+    shareCopied.value = false
+  }, 2000)
+}
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div>
+      <Label
+        for="quiz-link-input"
+        class="mb-2 block text-sm"
+      >
+        Quiz JSON URL
+      </Label>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <Input
+          id="quiz-link-input"
+          :model-value="url"
+          type="url"
+          placeholder="https://example.com/quiz.json"
+          :disabled="isLoading"
+          @update:model-value="(val: string | number) => emit('update:url', String(val))"
+          @keydown.enter.prevent="handleLoad"
+        />
+        <Button
+          type="button"
+          class="shrink-0 gap-1.5"
+          :disabled="!trimmedUrl || isLoading"
+          @click="handleLoad"
+        >
+          <Loader2
+            v-if="isLoading"
+            class="h-4 w-4 animate-spin"
+          />
+          <Link
+            v-else
+            class="h-4 w-4"
+          />
+          {{ isLoading ? 'Loading...' : 'Load Quiz' }}
+        </Button>
+      </div>
+    </div>
+
+    <!-- Shareable link generator for non-technical users -->
+    <div
+      v-if="shareableUrl"
+      class="rounded-lg border bg-muted/40 p-3 space-y-2"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-medium text-muted-foreground">
+          Shareable direct test link (opens &amp; loads automatically):
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-7 text-xs gap-1.5"
+          @click="copyShareLink"
+        >
+          <Check
+            v-if="shareCopied"
+            class="h-3.5 w-3.5 text-green-600"
+          />
+          <Copy
+            v-else
+            class="h-3.5 w-3.5"
+          />
+          {{ shareCopied ? 'Copied!' : 'Copy Share Link' }}
+        </Button>
+      </div>
+      <p class="text-xs font-mono text-foreground/80 break-all bg-background rounded border px-2.5 py-1.5">
+        {{ shareableUrl }}
+      </p>
+    </div>
+
+    <!-- Remote fetch / validation error -->
+    <div
+      v-if="errorMessage && !isLoading"
+      class="rounded-lg border border-destructive/50 bg-destructive/10 p-3.5 text-destructive"
+    >
+      <div class="flex items-start gap-2.5">
+        <AlertTriangle class="h-4 w-4 shrink-0 mt-0.5" />
+        <p class="flex-1 text-sm">
+          {{ errorMessage }}
+        </p>
+        <button
+          type="button"
+          class="text-destructive/70 hover:text-destructive transition-colors"
+          aria-label="Dismiss error"
+          @click="emit('dismissError')"
+        >
+          <X class="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
