@@ -1,40 +1,12 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
-import MarkdownIt from 'markdown-it'
-import katex from 'katex'
-import DOMPurify from 'dompurify'
+import { renderRichText, renderRichInline, hasVisualOptions } from '@/lib/renderRichContent'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 
 const store = useTestSessionStore()
-
-const md = new MarkdownIt({
-  html: true,
-  linkify: true,
-  typographer: true,
-})
-
-const renderKatex = (text: string): string => {
-  // Render display math: $$...$$
-  let result = text.replace(/\$\$([\s\S]*?)\$\$/g, (_match, math: string) => {
-    try {
-      return katex.renderToString(math.trim(), { displayMode: true, throwOnError: false })
-    } catch {
-      return `<span class="text-red-500">[Math Error]</span>`
-    }
-  })
-  // Render inline math: $...$
-  result = result.replace(/\$([^$\n]+?)\$/g, (_match, math: string) => {
-    try {
-      return katex.renderToString(math.trim(), { displayMode: false, throwOnError: false })
-    } catch {
-      return `<span class="text-red-500">[Math Error]</span>`
-    }
-  })
-  return result
-}
 
 const currentQuestion = computed(() => {
   return store.questions[store.currentIndex] ?? null
@@ -47,9 +19,7 @@ const currentAttempt = computed(() => {
 
 const renderedQuestion = computed(() => {
   if (!currentQuestion.value) return ''
-  const withKatex = renderKatex(currentQuestion.value.question)
-  const html = md.render(withKatex)
-  return DOMPurify.sanitize(html)
+  return renderRichText(currentQuestion.value.question)
 })
 
 const optionEntries = computed(() => {
@@ -60,6 +30,11 @@ const optionEntries = computed(() => {
     entries.push(['OTHER', 'Other (Write Answer)'])
   }
   return entries
+})
+
+const isVisualOptions = computed(() => {
+  if (!currentQuestion.value) return false
+  return hasVisualOptions(currentQuestion.value.options)
 })
 
 const isSubjective = computed(() => {
@@ -93,10 +68,9 @@ const textResponse = computed({
   }
 })
 
-// Render option text that might contain KaTeX
+// Render option text supporting inline Markdown, KaTeX, and SVG/images
 const renderOptionText = (text: string): string => {
-  const withKatex = renderKatex(text)
-  return DOMPurify.sanitize(withKatex)
+  return renderRichInline(text)
 }
 
 // Watch for question changes to ensure attempt exists
@@ -123,7 +97,7 @@ watch(() => store.currentIndex, () => {
 
       <!-- eslint-disable-next-line vue/no-v-html -->
       <div
-        class="prose prose-sm max-w-none"
+        class="prose prose-sm max-w-none quiz-rich-content"
         v-html="renderedQuestion"
       />
     </div>
@@ -135,21 +109,25 @@ watch(() => store.currentIndex, () => {
     >
       <RadioGroup
         v-model="selectedOption"
-        class="space-y-3"
+        :class="isVisualOptions ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'space-y-3'"
       >
         <Label
           v-for="[key, value] in optionEntries"
           :key="key"
           :for="`option-${key}`"
           class="flex items-start space-x-3 rounded-lg border p-3 transition-colors hover:bg-accent/50 cursor-pointer font-normal leading-relaxed"
-          :class="selectedOption === key ? 'border-primary bg-primary/5' : 'border-border'"
+          :class="[
+            selectedOption === key ? 'border-primary bg-primary/5' : 'border-border',
+            isVisualOptions && key === 'OTHER' ? 'sm:col-span-2' : '',
+            isVisualOptions && key !== 'OTHER' ? 'quiz-option-visual' : '',
+          ]"
         >
           <RadioGroupItem
             :id="`option-${key}`"
             :value="key"
             class="mt-0.5"
           />
-          <span class="flex-1">
+          <span class="flex-1 min-w-0 quiz-rich-content">
             <span class="font-semibold mr-2">{{ key }}.</span>
             <!-- eslint-disable-next-line vue/no-v-html -->
             <span v-html="renderOptionText(value)" />

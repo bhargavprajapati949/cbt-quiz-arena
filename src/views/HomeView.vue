@@ -51,6 +51,7 @@ const duration = ref<number>(60)
 const enableNegativeMarking = ref<boolean>(false)
 const showResumeDialog = ref<boolean>(false)
 const promptCopied = ref<boolean>(false)
+const includeVisualPrompt = ref<boolean>(false)
 
 const activeMethod = computed(
   () => QUIZ_INPUT_METHODS.find((m) => m.id === activeMethodId.value) ?? QUIZ_INPUT_METHODS[0]
@@ -182,14 +183,44 @@ const dismissRemoteError = () => {
   remoteFetchError.value = ''
 }
 
-const aiPrompt = `Generate a JSON quiz file in the following format. The JSON should have an optional "title" field (a short test name or subject, e.g., "Mathematics", "Science"), a "duration" field (test duration in minutes), and a "questions" array. Each question object should have:
-- "id": a unique number
-- "question": the question text (supports Markdown and LaTeX math with $..$ for inline and $$...$$ for display)
-- "options": an object with keys like "A", "B", "C", "D" and their text values. Use an empty object {} for subjective questions.
-- "answer": the correct option key (e.g., "B"), or an empty string "" for subjective questions.
+const aiPrompt = computed(() => {
+  const baseLines = [
+    'Generate a valid raw JSON quiz (do NOT wrap in markdown code fences). The JSON should have an optional "title" field (a short test name or subject, e.g., "Mathematics", "Science"), a "duration" field (test duration in minutes), and a "questions" array. Each question object should have:',
+    '- "id": a unique number',
+    '- "question": the question text (supports Markdown and LaTeX math with $..$ for inline and $$...$$ for display)',
+    '- "options": an object with keys like "A", "B", "C", "D" and their text values. Use an empty object {} for subjective questions.',
+    '- "answer": the correct option key (e.g., "B"), or an empty string "" for subjective questions.',
+  ]
 
-Example:
-{
+  if (includeVisualPrompt.value) {
+    baseLines.push(
+      '',
+      'For visual questions (Venn diagrams, mirror/water images, paper folding, geometry, patterns):',
+      '- Embed clean inline <svg> directly inside "question" and/or "options" strings (do NOT use external image URLs).',
+      "- Always include viewBox, width, and height on <svg> (around 240x160 for questions, 120x120 for options), and use single quotes (') for all SVG attributes so the JSON stays valid without quote escaping.",
+      '- Set explicit stroke, fill, and font-size attributes directly on SVG shapes/text (do not use <style> or <script> tags). Use dark strokes like #1e293b on shapes so diagrams stay clear.'
+    )
+  }
+
+  const exampleJson = includeVisualPrompt.value
+    ? `{
+  "title": "Visual Reasoning & Venn Diagrams",
+  "duration": 30,
+  "questions": [
+    {
+      "id": 1,
+      "question": "Which Venn diagram best represents **Doctors, Teachers, and Humans**?",
+      "options": {
+        "A": "<svg viewBox='0 0 120 90' width='120' height='90'><circle cx='60' cy='45' r='36' fill='none' stroke='#1e293b' stroke-width='2'/><circle cx='46' cy='48' r='14' fill='none' stroke='#2563eb' stroke-width='2'/><circle cx='74' cy='48' r='14' fill='none' stroke='#16a34a' stroke-width='2'/></svg>",
+        "B": "<svg viewBox='0 0 120 90' width='120' height='90'><circle cx='35' cy='45' r='20' fill='none' stroke='#1e293b' stroke-width='2'/><circle cx='60' cy='45' r='20' fill='none' stroke='#2563eb' stroke-width='2'/><circle cx='85' cy='45' r='20' fill='none' stroke='#16a34a' stroke-width='2'/></svg>",
+        "C": "<svg viewBox='0 0 120 90' width='120' height='90'><circle cx='60' cy='45' r='34' fill='none' stroke='#1e293b' stroke-width='2'/><circle cx='60' cy='45' r='22' fill='none' stroke='#2563eb' stroke-width='2'/><circle cx='60' cy='45' r='10' fill='none' stroke='#16a34a' stroke-width='2'/></svg>",
+        "D": "<svg viewBox='0 0 120 90' width='120' height='90'><circle cx='28' cy='45' r='16' fill='none' stroke='#1e293b' stroke-width='2'/><circle cx='60' cy='45' r='16' fill='none' stroke='#2563eb' stroke-width='2'/><circle cx='92' cy='45' r='16' fill='none' stroke='#16a34a' stroke-width='2'/></svg>"
+      },
+      "answer": "A"
+    }
+  ]
+}`
+    : `{
   "title": "Basic Arithmetic",
   "duration": 60,
   "questions": [
@@ -201,6 +232,9 @@ Example:
     }
   ]
 }`
+
+  return `${baseLines.join('\n')}\n\nExample:\n${exampleJson}`
+})
 
 const startTest = () => {
   if (!quizData.value) return
@@ -222,7 +256,7 @@ const discardAndRestart = async () => {
 }
 
 const copyPrompt = async () => {
-  await navigator.clipboard.writeText(aiPrompt)
+  await navigator.clipboard.writeText(aiPrompt.value)
   promptCopied.value = true
   setTimeout(() => { promptCopied.value = false }, 2000)
 }
@@ -421,6 +455,16 @@ const copyPrompt = async () => {
           <CardDescription>
             Copy this prompt, generate a quiz with ChatGPT, Gemini, or any LLM, and paste the output directly in the <strong>Paste JSON</strong> tab.
           </CardDescription>
+          <label class="flex items-center gap-2 pt-2 cursor-pointer select-none">
+            <input
+              v-model="includeVisualPrompt"
+              type="checkbox"
+              class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+            >
+            <span class="text-xs sm:text-sm text-foreground">
+              Include visual / SVG diagram instructions (Venn diagrams, mirror images, paper folding)
+            </span>
+          </label>
         </CardHeader>
         <CardContent>
           <div class="relative">

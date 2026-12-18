@@ -3,9 +3,7 @@ import { computed, ref } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { QuestionStatus } from '@/types'
 import { buildResultFileBaseName } from '@/lib/resultFilename'
-import MarkdownIt from 'markdown-it'
-import katex from 'katex'
-import DOMPurify from 'dompurify'
+import { renderRichText, renderRichInline, hasVisualOptions } from '@/lib/renderRichContent'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -30,31 +28,8 @@ const emit = defineEmits<{
 
 const store = useTestSessionStore()
 
-const md = new MarkdownIt({ html: true, linkify: true })
-
-const renderKatex = (text: string): string => {
-  let result = text.replace(/\$\$([\s\S]*?)\$\$/g, (_m, math: string) => {
-    try {
-      return katex.renderToString(math.trim(), { displayMode: true, throwOnError: false })
-    } catch {
-      return `<span class="text-red-500">[Math Error]</span>`
-    }
-  })
-  result = result.replace(/\$([^$\n]+?)\$/g, (_m, math: string) => {
-    try {
-      return katex.renderToString(math.trim(), { displayMode: false, throwOnError: false })
-    } catch {
-      return `<span class="text-red-500">[Math Error]</span>`
-    }
-  })
-  return result
-}
-
-const renderSafe = (text: string): string => {
-  const withKatex = renderKatex(text)
-  const html = md.render(withKatex)
-  return DOMPurify.sanitize(html)
-}
+const renderSafe = (text: string): string => renderRichText(text)
+const renderSafeOption = (text: string): string => renderRichInline(text)
 
 // Local ref tracking manual scores separately to trigger reactivity
 const manualScores = ref<Record<string | number, number>>({})
@@ -429,7 +404,7 @@ const handlePrint = () => {
               </span>
               <!-- eslint-disable-next-line vue/no-v-html -->
               <span
-                class="prose prose-sm max-w-none flex-1"
+                class="prose prose-sm max-w-none flex-1 quiz-rich-content"
                 v-html="renderSafe(review.questionText)"
               />
             </CardTitle>
@@ -447,13 +422,14 @@ const handlePrint = () => {
             <!-- MCQ Options with State Highlighting -->
             <div
               v-if="Object.keys(review.options).length > 0"
-              class="space-y-2"
+              :class="hasVisualOptions(review.options) ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'space-y-2'"
             >
               <div
                 v-for="[key, value] in Object.entries(review.options)"
                 :key="key"
                 class="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors"
                 :class="[
+                  hasVisualOptions(review.options) ? 'quiz-option-visual' : '',
                   // User selected this AND it's correct → solid green
                   review.selectedOptionKey === key && key === review.correctAnswerKey
                     ? 'bg-green-50 border-green-400 text-green-900'
@@ -480,10 +456,10 @@ const handlePrint = () => {
                 <template v-else>
                   <span class="h-4 w-4 shrink-0 mt-0.5 rounded-full border border-muted-foreground/30 inline-block" />
                 </template>
-                <span class="flex-1">
+                <span class="flex-1 min-w-0 quiz-rich-content">
                   <span class="font-semibold mr-1.5">{{ key }}.</span>
                   <!-- eslint-disable-next-line vue/no-v-html -->
-                  <span v-html="renderSafe(value)" />
+                  <span v-html="renderSafeOption(value)" />
                 </span>
               </div>
             </div>
