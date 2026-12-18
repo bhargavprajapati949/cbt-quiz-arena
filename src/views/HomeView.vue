@@ -23,7 +23,7 @@ import {
   type LoadedQuizPayload,
   type QuizInputMethodId,
 } from '@/components/home/quizInputMethods'
-import { Play, Trash2, AlertTriangle, Clock, Copy, Check, X, FileInput, Sparkles, Loader2 } from 'lucide-vue-next'
+import { Play, Trash2, AlertTriangle, Clock, Copy, Check, X, FileInput, Sparkles, Loader2, Download } from 'lucide-vue-next'
 
 const DEMO_QUIZ_URL =
   'https://raw.githubusercontent.com/bhargavprajapati949/cbt-quiz-arena/refs/heads/main/quiz.json'
@@ -51,6 +51,7 @@ const duration = ref<number>(60)
 const enableNegativeMarking = ref<boolean>(false)
 const showResumeDialog = ref<boolean>(false)
 const promptCopied = ref<boolean>(false)
+const isDemoDownloading = ref<boolean>(false)
 
 const activeMethod = computed(
   () => QUIZ_INPUT_METHODS.find((m) => m.id === activeMethodId.value) ?? QUIZ_INPUT_METHODS[0]
@@ -124,6 +125,35 @@ const handleLoadDemoQuiz = async () => {
     if (config.duration) {
       duration.value = config.duration
     }
+  }
+}
+
+const handleDownloadDemoQuiz = async () => {
+  if (isDemoDownloading.value) return
+  isDemoDownloading.value = true
+  demoFetchError.value = ''
+  try {
+    const response = await fetch(DEMO_QUIZ_URL, { cache: 'no-cache' })
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`)
+    }
+    const jsonText = await response.text()
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'demo-quiz.json'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  } catch {
+    demoFetchError.value = 'Failed to download demo quiz JSON. Please check your internet connection and try again.'
+  } finally {
+    isDemoDownloading.value = false
   }
 }
 
@@ -272,9 +302,27 @@ const copyPrompt = async () => {
             />
             {{ isDemoLoading ? 'Loading Demo Quiz...' : 'Load Demo Quiz' }}
           </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="gap-1.5 text-muted-foreground hover:text-foreground"
+            :disabled="isDemoDownloading"
+            @click="handleDownloadDemoQuiz"
+          >
+            <Loader2
+              v-if="isDemoDownloading"
+              class="h-3.5 w-3.5 animate-spin"
+            />
+            <Download
+              v-else
+              class="h-3.5 w-3.5"
+            />
+            {{ isDemoDownloading ? 'Downloading...' : 'Download Demo JSON' }}
+          </Button>
         </div>
         <p
-          v-if="demoFetchError && !isDemoLoading"
+          v-if="demoFetchError && !isDemoLoading && !isDemoDownloading"
           class="mt-2 text-xs text-red-600 dark:text-red-400 flex items-center justify-center gap-1"
         >
           <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
