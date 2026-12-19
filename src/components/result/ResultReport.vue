@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
-import { QuestionStatus } from '@/types'
 import { buildResultFileBaseName } from '@/lib/resultFilename'
+import {
+  buildQuestionReviews,
+  computeScoringResult,
+  getOutcomeCategory,
+} from '@/lib/resultAnalytics'
+import {
+  copyAiFeedbackMarkdown,
+  downloadAiFeedbackMarkdown,
+} from '@/lib/exportAiReport'
 import { renderRichText, renderRichInline, hasVisualOptions } from '@/lib/renderRichContent'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import ExportResultMenu from '@/components/result/ExportResultMenu.vue'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Home, Printer, FileDown, CheckCircle, XCircle, MinusCircle, Filter } from 'lucide-vue-next'
+import { Home, CheckCircle, XCircle, MinusCircle, Filter } from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
   standalone?: boolean
@@ -54,98 +63,16 @@ const updateManualScore = (qId: string | number, value: string) => {
 }
 
 const scoringResult = computed(() => {
-  let correct = 0
-  let incorrect = 0
-  let unattempted = 0
-  let subjective = 0
-  let manualTotal = 0
-
-  for (const q of store.questions) {
-    const attempt = store.attempts[q.id]
-    if (!attempt) {
-      unattempted++
-      continue
-    }
-
-    const isSubjectiveQ = Object.keys(q.options).length === 0
-    const isOther = attempt.selectedOption === 'OTHER'
-
-    if (isSubjectiveQ || isOther) {
-      subjective++
-      manualTotal += manualScores.value[q.id] ?? 0
-      continue
-    }
-
-    if (
-      attempt.status === QuestionStatus.NOT_VISITED ||
-      attempt.status === QuestionStatus.NOT_ANSWERED ||
-      attempt.selectedOption === null ||
-      attempt.selectedOption === ''
-    ) {
-      unattempted++
-      continue
-    }
-
-    if (attempt.selectedOption === q.answer) {
-      correct++
-    } else {
-      incorrect++
-    }
-  }
-
-  const negPenalty = store.config.enableNegativeMarking ? -0.25 : 0
-  const total = (correct * 1) + (incorrect * negPenalty) + manualTotal
-
-  return {
-    correct,
-    incorrect,
-    unattempted,
-    subjective,
-    manualTotal,
-    total,
-    maxMarks: store.questions.length,
-  }
+  return computeScoringResult(
+    store.questions,
+    store.attempts,
+    store.config.enableNegativeMarking,
+    manualScores.value
+  )
 })
 
-interface QuestionReview {
-  index: number
-  questionId: string | number
-  questionText: string
-  options: Record<string, string>
-  correctAnswerKey: string
-  selectedOptionKey: string | null
-  isCorrect: boolean
-  isSubjective: boolean
-  isOther: boolean
-  isUnattempted: boolean
-  textResponse: string | null
-}
-
-const questionReviews = computed<QuestionReview[]>(() => {
-  return store.questions.map((q, index) => {
-    const attempt = store.attempts[q.id]
-    const isSubjectiveQ = Object.keys(q.options).length === 0
-    const isOther = attempt?.selectedOption === 'OTHER'
-    const isUnattempted = !attempt ||
-      attempt.selectedOption === null ||
-      attempt.selectedOption === '' ||
-      attempt.status === QuestionStatus.NOT_VISITED ||
-      attempt.status === QuestionStatus.NOT_ANSWERED
-
-    return {
-      index,
-      questionId: q.id,
-      questionText: q.question,
-      options: q.options,
-      correctAnswerKey: q.answer,
-      selectedOptionKey: attempt?.selectedOption ?? null,
-      isCorrect: !isSubjectiveQ && !isOther && attempt?.selectedOption === q.answer,
-      isSubjective: isSubjectiveQ,
-      isOther,
-      isUnattempted: isUnattempted && !isSubjectiveQ && !isOther,
-      textResponse: attempt?.textResponse ?? null,
-    }
-  })
+const questionReviews = computed(() => {
+  return buildQuestionReviews(store.questions, store.attempts, manualScores.value)
 })
 
 const quickGrade = (qId: string | number, score: number) => {
@@ -166,13 +93,6 @@ const toggleFilter = (category: string) => {
 
 const isFilterActive = (category: string): boolean => {
   return activeFilters.value.includes(category)
-}
-
-const getOutcomeCategory = (review: QuestionReview): string => {
-  if (review.isSubjective || review.isOther) return 'subjective'
-  if (review.isUnattempted) return 'unattempted'
-  if (review.isCorrect) return 'correct'
-  return 'incorrect'
 }
 
 const filteredQuestions = computed(() => {
@@ -199,6 +119,32 @@ const formattedExportDate = computed(() => {
   return date.toLocaleString()
 })
 
+const aiCopied = ref<boolean>(false)
+
+const getAiReportInput = () => ({
+  config: { ...store.config },
+  questions: store.questions,
+  attempts: store.attempts,
+  manualScores: manualScores.value,
+  timeRemainingSec: store.timeRemainingSec,
+})
+
+const handleDownloadTextSummary = () => {
+  downloadAiFeedbackMarkdown(getAiReportInput())
+}
+
+const handleCopyForAi = async () => {
+  try {
+    await copyAiFeedbackMarkdown(getAiReportInput())
+    aiCopied.value = true
+    setTimeout(() => {
+      aiCopied.value = false
+    }, 2000)
+  } catch (error) {
+    console.error('Failed to copy AI summary to clipboard:', error)
+  }
+}
+
 const handlePrint = () => {
   const previousTitle = document.title
   let restored = false
@@ -221,24 +167,15 @@ const handlePrint = () => {
     <!-- Sticky header with dark mode toggle and result actions -->
     <PageHeader title="CBT Quiz Arena">
       <template #actions>
-        <Button
-          v-if="!standalone"
-          variant="outline"
-          class="gap-1.5"
-          :disabled="isExportingHtml"
-          @click="emit('downloadHtml')"
-        >
-          <FileDown class="h-4 w-4" />
-          <span class="hidden sm:inline">{{ isExportingHtml ? 'Exporting...' : 'Download HTML' }}</span>
-        </Button>
-        <Button
-          variant="outline"
-          class="gap-1.5"
-          @click="handlePrint"
-        >
-          <Printer class="h-4 w-4" />
-          <span class="hidden sm:inline">Download PDF</span>
-        </Button>
+        <ExportResultMenu
+          :standalone="standalone"
+          :is-exporting-html="isExportingHtml"
+          :ai-copied="aiCopied"
+          @download-pdf="handlePrint"
+          @download-html="emit('downloadHtml')"
+          @download-text-summary="handleDownloadTextSummary"
+          @copy-for-ai="handleCopyForAi"
+        />
         <Button
           v-if="!standalone"
           variant="outline"

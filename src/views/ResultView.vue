@@ -20,6 +20,7 @@ const handleDownloadHtml = async () => {
   try {
     await exportInteractiveHtml({
       isDarkMode: store.isDarkMode,
+      timeRemainingSec: store.timeRemainingSec,
       config: { ...store.config },
       questions: store.questions,
       attempts: store.attempts,

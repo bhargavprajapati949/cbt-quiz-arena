@@ -51,6 +51,7 @@ export interface ExportedResultPayload {
   version: 1;
   exportedAt: string;
   isDarkMode: boolean;
+  timeRemainingSec?: number;
   config: {
     title?: string;
     duration: number;

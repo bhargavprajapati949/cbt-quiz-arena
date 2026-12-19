@@ -18,10 +18,14 @@ export function sanitizeFileSlug(title?: string): string {
 }
 
 /**
- * Builds a collision-resistant base filename for HTML and PDF result downloads,
+ * Builds a collision-resistant base filename for result downloads,
  * e.g. `Mathematics_test_result_2026-12-10_10-44`.
  */
-export function buildResultFileBaseName(title?: string, date: Date = new Date()): string {
+export function buildResultFileBaseName(
+  title?: string,
+  date: Date = new Date(),
+  suffix: string = 'test_result'
+): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   const slug = sanitizeFileSlug(title)
   const yyyy = date.getFullYear()
@@ -30,5 +34,5 @@ export function buildResultFileBaseName(title?: string, date: Date = new Date())
   const hh = pad(date.getHours())
   const min = pad(date.getMinutes())
 
-  return `${slug}_test_result_${yyyy}-${mm}-${dd}_${hh}-${min}`
+  return `${slug}_${suffix}_${yyyy}-${mm}-${dd}_${hh}-${min}`
 }

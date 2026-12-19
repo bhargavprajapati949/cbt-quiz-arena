@@ -1,0 +1,170 @@
+import type { AttemptRecord, RawQuestion } from '@/types'
+import { buildResultFileBaseName } from '@/lib/resultFilename'
+import {
+  buildQuestionReviews,
+  computeScoringResult,
+  getOutcomeCategory,
+  type QuestionReview,
+} from '@/lib/resultAnalytics'
+
+export interface AiReportInput {
+  config: {
+    title?: string
+    duration: number
+    enableNegativeMarking: boolean
+  }
+  questions: RawQuestion[]
+  attempts: Record<string | number, AttemptRecord>
+  manualScores?: Record<string | number, number>
+  timeRemainingSec?: number
+}
+
+const formatDurationSec = (totalSeconds: number): string => {
+  const safe = Math.max(0, Math.round(totalSeconds))
+  const hours = Math.floor(safe / 3600)
+  const minutes = Math.floor((safe % 3600) / 60)
+  const seconds = safe % 60
+  if (hours > 0) {
+    return `${hours}h ${minutes}m ${seconds}s`
+  }
+  return `${minutes}m ${seconds}s`
+}
+
+const formatTimestamp = (date: Date): string => {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+const formatOutcomeTag = (review: QuestionReview, enableNegativeMarking: boolean): string => {
+  const category = getOutcomeCategory(review)
+  switch (category) {
+    case 'correct':
+      return '[CORRECT] (+1)'
+    case 'incorrect':
+      return `[INCORRECT] (${enableNegativeMarking ? '-0.25' : '0'})`
+    case 'unattempted':
+      return '[UNATTEMPTED] (0)'
+    case 'subjective':
+      return `[SUBJECTIVE / MANUAL] (${review.manualScore} / 1)`
+  }
+}
+
+/**
+ * Generates a structured Markdown performance summary tailored for AI analysis
+ * and targeted follow-up quiz generation.
+ */
+export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Date()): string {
+  const { config, questions, attempts, manualScores, timeRemainingSec } = input
+  const scoring = computeScoringResult(questions, attempts, config.enableNegativeMarking, manualScores)
+  const reviews = buildQuestionReviews(questions, attempts, manualScores)
+
+  const scorePct = scoring.maxMarks > 0
+    ? ((scoring.total / scoring.maxMarks) * 100).toFixed(1)
+    : '0.0'
+  const attemptedMcqs = scoring.correct + scoring.incorrect
+  const mcqAccuracy = attemptedMcqs > 0
+    ? `${((scoring.correct / attemptedMcqs) * 100).toFixed(1)}% (${scoring.correct}/${attemptedMcqs})`
+    : 'N/A (no MCQs attempted)'
+
+  const incorrectQs = reviews.filter((r) => getOutcomeCategory(r) === 'incorrect').map((r) => `Q${r.index + 1}`)
+  const unattemptedQs = reviews.filter((r) => getOutcomeCategory(r) === 'unattempted').map((r) => `Q${r.index + 1}`)
+  const markedQs = reviews.filter((r) => r.isMarkedForReview).map((r) => `Q${r.index + 1}`)
+
+  const summaryLines = [
+    '# Quiz Performance Summary',
+    '',
+    '> **AI Tutor Instructions:**',
+    '> Review the student\'s quiz results below. Identify weak concepts, mistake patterns, and areas where the student skipped or marked questions for review. Briefly explain the correct reasoning for incorrect/unattempted questions, then offer to generate a targeted follow-up quiz in **CBT Quiz Arena JSON format** (`title`, `duration`, `questions` with `id`, `question`, `options`, `answer`).',
+    '',
+    '## 1. Test Summary',
+    `- **Test Name:** ${config.title || 'Quiz'}`,
+    `- **Exported At:** ${formatTimestamp(now)}`,
+  ]
+
+  if (config.duration > 0) {
+    summaryLines.push(`- **Duration Configured:** ${config.duration} min`)
+    if (typeof timeRemainingSec === 'number' && timeRemainingSec >= 0) {
+      const usedSec = Math.max(0, config.duration * 60 - timeRemainingSec)
+      summaryLines.push(`- **Time Spent:** ${formatDurationSec(usedSec)}`)
+    }
+  }
+
+  summaryLines.push(
+    `- **Negative Marking:** ${config.enableNegativeMarking ? 'Enabled (-0.25 per incorrect MCQ)' : 'Disabled'}`,
+    `- **Final Score:** ${scoring.total.toFixed(2)} / ${scoring.maxMarks} (${scorePct}%)`,
+    `- **MCQ Accuracy (Attempted):** ${mcqAccuracy}`,
+    `- **Breakdown:** ${scoring.correct} Correct | ${scoring.incorrect} Incorrect | ${scoring.unattempted} Unattempted | ${scoring.subjective} Subjective/Manual`,
+    `- **Attention Areas:** Incorrect: ${incorrectQs.length > 0 ? incorrectQs.join(', ') : 'None'} | Unattempted: ${unattemptedQs.length > 0 ? unattemptedQs.join(', ') : 'None'} | Marked for Review: ${markedQs.length > 0 ? markedQs.join(', ') : 'None'}`,
+    '',
+    '## 2. Question-by-Question Review',
+  )
+
+  const questionBlocks = reviews.map((review) => {
+    const tag = formatOutcomeTag(review, config.enableNegativeMarking)
+    const reviewFlag = review.isMarkedForReview ? ' · Marked for Review' : ''
+    const lines: string[] = [
+      '',
+      `### Q${review.index + 1} — ${tag}${reviewFlag}`,
+      `**Question:** ${review.questionText.trim()}`,
+    ]
+
+    const optionEntries = Object.entries(review.options)
+    if (optionEntries.length > 0) {
+      lines.push('**Options:**')
+      for (const [key, value] of optionEntries) {
+        lines.push(`- ${key}: ${value.trim()}`)
+      }
+    }
+
+    if (review.isSubjective || review.isOther) {
+      const choiceLabel = review.isOther ? 'Other (Custom Text)' : 'Subjective'
+      const responseText = review.textResponse?.trim() || 'No response provided.'
+      lines.push(`**Student Answer (${choiceLabel}):** ${responseText}`)
+      if (review.correctAnswerKey) {
+        lines.push(`**Reference Answer Key:** ${review.correctAnswerKey}`)
+      }
+    } else if (review.isUnattempted || !review.selectedOptionKey) {
+      lines.push('**Student Answer:** None (Unattempted)')
+      const correctText = review.options[review.correctAnswerKey]
+      lines.push(`**Correct Answer:** ${review.correctAnswerKey}${correctText ? ` (${correctText.trim()})` : ''}`)
+    } else {
+      const selectedText = review.options[review.selectedOptionKey]
+      const correctText = review.options[review.correctAnswerKey]
+      lines.push(`**Student Answer:** ${review.selectedOptionKey}${selectedText ? ` (${selectedText.trim()})` : ''}`)
+      lines.push(`**Correct Answer:** ${review.correctAnswerKey}${correctText ? ` (${correctText.trim()})` : ''}`)
+    }
+
+    return lines.join('\n')
+  })
+
+  return `${summaryLines.join('\n')}\n${questionBlocks.join('\n')}\n`
+}
+
+/**
+ * Downloads the Markdown text summary as a `.md` file.
+ */
+export function downloadAiFeedbackMarkdown(input: AiReportInput): void {
+  const now = new Date()
+  const markdown = buildAiFeedbackMarkdown(input, now)
+  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${buildResultFileBaseName(input.config.title, now, 'ai_feedback')}.md`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/**
+ * Copies the AI-ready Markdown summary to the system clipboard.
+ */
+export async function copyAiFeedbackMarkdown(input: AiReportInput): Promise<void> {
+  const markdown = buildAiFeedbackMarkdown(input)
+  await navigator.clipboard.writeText(markdown)
+}

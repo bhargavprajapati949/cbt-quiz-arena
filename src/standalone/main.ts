@@ -32,6 +32,8 @@ if (initialPayload) {
   store.config = initialPayload.config ?? { duration: 0, enableNegativeMarking: false }
   store.questions = initialPayload.questions ?? []
   store.attempts = initialPayload.attempts ?? {}
+  store.timeRemainingSec =
+    typeof initialPayload.timeRemainingSec === 'number' ? initialPayload.timeRemainingSec : -1
   if (typeof initialPayload.isDarkMode === 'boolean') {
     store.isDarkMode = initialPayload.isDarkMode
   }
