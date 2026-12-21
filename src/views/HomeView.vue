@@ -51,6 +51,7 @@ const duration = ref<number>(60)
 const enableNegativeMarking = ref<boolean>(false)
 const showResumeDialog = ref<boolean>(false)
 const promptCopied = ref<boolean>(false)
+const promptCopyError = ref<string>('')
 const isDemoDownloading = ref<boolean>(false)
 
 const activeMethod = computed(
@@ -262,9 +263,14 @@ const discardAndRestart = async () => {
 }
 
 const copyPrompt = async () => {
-  await navigator.clipboard.writeText(aiPrompt)
-  promptCopied.value = true
-  setTimeout(() => { promptCopied.value = false }, 2000)
+  promptCopyError.value = ''
+  try {
+    await navigator.clipboard.writeText(aiPrompt)
+    promptCopied.value = true
+    setTimeout(() => { promptCopied.value = false }, 2000)
+  } catch {
+    promptCopyError.value = 'Clipboard unavailable. Please select and copy the prompt manually.'
+  }
 }
 </script>
 
@@ -288,7 +294,7 @@ const copyPrompt = async () => {
             type="button"
             variant="outline"
             size="sm"
-            class="gap-1.5"
+            class="min-h-[40px] px-3.5 gap-1.5 dark:border-slate-600 dark:bg-slate-800/70 dark:hover:bg-slate-700/80"
             :disabled="isDemoLoading"
             @click="handleLoadDemoQuiz"
           >
@@ -306,7 +312,7 @@ const copyPrompt = async () => {
             type="button"
             variant="ghost"
             size="sm"
-            class="gap-1.5 text-muted-foreground hover:text-foreground"
+            class="min-h-[40px] px-3 gap-1.5 text-muted-foreground hover:text-foreground"
             :disabled="isDemoDownloading"
             @click="handleDownloadDemoQuiz"
           >
@@ -333,7 +339,10 @@ const copyPrompt = async () => {
       <!-- Import Quiz Card with Extensible Input Method Tabs -->
       <Card class="mb-6">
         <CardHeader class="pb-4">
-          <CardTitle class="flex items-center gap-2">
+          <CardTitle
+            as="h2"
+            class="flex items-center gap-2 text-xl"
+          >
             <FileInput class="h-5 w-5" />
             Import Quiz
           </CardTitle>
@@ -341,19 +350,21 @@ const copyPrompt = async () => {
             {{ activeMethod.description }}
           </CardDescription>
 
-          <!-- Method Selector -->
+          <!-- Method Selector (single row on mobile too) -->
           <div
-            class="flex flex-wrap gap-1.5 rounded-lg bg-muted p-1 mt-3"
+            class="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 mt-3"
             role="tablist"
             aria-label="Quiz input methods"
           >
             <button
               v-for="method in QUIZ_INPUT_METHODS"
+              :id="`tab-${method.id}`"
               :key="method.id"
               type="button"
               role="tab"
               :aria-selected="activeMethodId === method.id"
-              class="flex-1 min-w-[105px] flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs sm:text-sm font-medium transition-all"
+              :aria-controls="`panel-${method.id}`"
+              class="min-h-[40px] flex items-center justify-center gap-1 sm:gap-1.5 rounded-md px-1 sm:px-3 py-2 text-[11px] sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               :class="activeMethodId === method.id
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'"
@@ -361,7 +372,7 @@ const copyPrompt = async () => {
             >
               <component
                 :is="method.icon"
-                class="h-4 w-4 shrink-0"
+                class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0"
               />
               <span class="truncate">{{ method.label }}</span>
             </button>
@@ -369,17 +380,23 @@ const copyPrompt = async () => {
         </CardHeader>
 
         <CardContent class="space-y-4">
-          <KeepAlive>
-            <component
-              :is="activeMethod.component"
-              v-bind="activeMethodProps"
-              @loaded="applyLoadedQuiz"
-              @clear-if-active="handleClearIfActive"
-              @update:url="(val: string) => { remoteUrlInput = val }"
-              @load-url="handleLoadUrl"
-              @dismiss-error="dismissRemoteError"
-            />
-          </KeepAlive>
+          <div
+            :id="`panel-${activeMethodId}`"
+            role="tabpanel"
+            :aria-labelledby="`tab-${activeMethodId}`"
+          >
+            <KeepAlive>
+              <component
+                :is="activeMethod.component"
+                v-bind="activeMethodProps"
+                @loaded="applyLoadedQuiz"
+                @clear-if-active="handleClearIfActive"
+                @update:url="(val: string) => { remoteUrlInput = val }"
+                @load-url="handleLoadUrl"
+                @dismiss-error="dismissRemoteError"
+              />
+            </KeepAlive>
+          </div>
 
           <!-- Loaded Quiz Summary Banner -->
           <div
@@ -411,95 +428,124 @@ const copyPrompt = async () => {
         </CardContent>
       </Card>
 
-      <!-- Configuration Card -->
-      <Card
-        class="mb-6"
-        :class="!quizData ? 'opacity-50 pointer-events-none' : ''"
-      >
+      <!-- Configuration Card (uses native fieldset disabled so keyboard Tab cannot enter locked fields) -->
+      <Card class="mb-6">
         <CardHeader>
-          <CardTitle>Test Configuration</CardTitle>
+          <CardTitle
+            as="h2"
+            class="text-xl"
+          >
+            Test Configuration
+          </CardTitle>
+          <CardDescription v-if="!quizData">
+            Load a quiz above (or click <strong>Load Demo Quiz</strong>) to unlock settings and start your test.
+          </CardDescription>
         </CardHeader>
-        <CardContent class="space-y-4">
-          <div>
-            <Label
-              for="test-name"
-              class="mb-2 block"
-            >Test Name (optional)</Label>
-            <Input
-              id="test-name"
-              v-model="testName"
-              type="text"
-              maxlength="100"
-              placeholder="e.g. Mathematics Mock Test"
-            />
-          </div>
-
-          <div class="grid sm:grid-cols-2 gap-4">
+        <CardContent>
+          <fieldset
+            :disabled="!quizData"
+            class="space-y-4 disabled:opacity-60"
+          >
             <div>
               <Label
-                for="duration"
+                for="test-name"
                 class="mb-2 block"
-              >Duration (minutes)</Label>
+              >Test Name (optional)</Label>
               <Input
-                id="duration"
-                v-model.number="duration"
-                type="number"
-                min="1"
-                max="300"
-                placeholder="60"
+                id="test-name"
+                v-model="testName"
+                type="text"
+                maxlength="100"
+                placeholder="e.g. Mathematics Mock Test"
               />
             </div>
-            <div class="flex items-end">
-              <label class="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  v-model="enableNegativeMarking"
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                >
-                <span class="text-sm">Enable Negative Marking (-0.25)</span>
-              </label>
-            </div>
-          </div>
 
-          <Button
-            class="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2 mt-4"
-            :disabled="!quizData"
-            @click="startTest"
-          >
-            <Play class="h-4 w-4" />
-            Start Test
-          </Button>
+            <div class="grid sm:grid-cols-2 gap-4">
+              <div>
+                <Label
+                  for="duration"
+                  class="mb-2 block"
+                >Duration (minutes)</Label>
+                <Input
+                  id="duration"
+                  v-model.number="duration"
+                  type="number"
+                  min="1"
+                  max="300"
+                  placeholder="60"
+                />
+              </div>
+              <div class="flex items-end pb-1">
+                <label class="flex items-center gap-2.5 min-h-[40px] cursor-pointer select-none">
+                  <input
+                    id="enable-negative-marking"
+                    v-model="enableNegativeMarking"
+                    type="checkbox"
+                    class="h-4 w-4 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                  >
+                  <span class="text-sm">Enable Negative Marking (-0.25)</span>
+                </label>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              class="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 gap-2 mt-2"
+              :disabled="!quizData"
+              @click="startTest"
+            >
+              <Play class="h-4 w-4" />
+              Start Test
+            </Button>
+          </fieldset>
         </CardContent>
       </Card>
 
       <!-- AI Prompt Card -->
       <Card>
         <CardHeader>
-          <CardTitle>AI Prompt Generator</CardTitle>
+          <CardTitle
+            as="h2"
+            class="text-xl"
+          >
+            AI Prompt Generator
+          </CardTitle>
           <CardDescription>
             Copy this prompt, generate a quiz with ChatGPT, Gemini, or any LLM, and paste the output directly in the <strong>Paste JSON</strong> tab.
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <div class="relative">
-            <pre class="text-xs bg-muted p-4 rounded-lg overflow-x-auto whitespace-pre-wrap leading-relaxed">{{ aiPrompt }}</pre>
-            <Button
-              variant="outline"
-              size="sm"
-              class="absolute top-2 right-2 gap-1.5"
-              @click="copyPrompt"
-            >
-              <Check
-                v-if="promptCopied"
-                class="h-3.5 w-3.5 text-green-600"
-              />
-              <Copy
-                v-else
-                class="h-3.5 w-3.5"
-              />
-              {{ promptCopied ? 'Copied!' : 'Copy' }}
-            </Button>
+        <CardContent class="space-y-2">
+          <div class="rounded-lg border bg-muted/60 overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2 border-b bg-muted/80">
+              <span class="text-xs font-medium text-muted-foreground">
+                Prompt Template
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="h-8 gap-1.5 bg-background"
+                @click="copyPrompt"
+              >
+                <Check
+                  v-if="promptCopied"
+                  class="h-3.5 w-3.5 text-green-600 dark:text-green-400"
+                />
+                <Copy
+                  v-else
+                  class="h-3.5 w-3.5"
+                />
+                {{ promptCopied ? 'Copied!' : 'Copy Prompt' }}
+              </Button>
+            </div>
+            <pre class="text-xs p-4 max-h-[260px] overflow-auto whitespace-pre-wrap leading-relaxed">{{ aiPrompt }}</pre>
           </div>
+          <p
+            v-if="promptCopyError"
+            class="text-xs text-amber-700 dark:text-amber-300"
+          >
+            {{ promptCopyError }}
+          </p>
         </CardContent>
       </Card>
     </div>
@@ -519,9 +565,9 @@ const copyPrompt = async () => {
             You have an unfinished test session.
           </DialogDescription>
         </DialogHeader>
-        <div class="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm">
-          <Clock class="h-4 w-4 text-amber-600" />
-          <span class="text-amber-800">Time remaining: <strong>{{ resumeTimeFormatted }}</strong></span>
+        <div class="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 rounded-lg text-sm">
+          <Clock class="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          <span class="text-amber-800 dark:text-amber-200">Time remaining: <strong>{{ resumeTimeFormatted }}</strong></span>
         </div>
         <DialogFooter class="gap-2 sm:gap-0">
           <Button

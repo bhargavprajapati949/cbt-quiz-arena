@@ -23,13 +23,12 @@ const router = createRouter({
   ]
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach((to) => {
   const store = useTestSessionStore()
   if (to.name !== 'home' && !store.isActive) {
-    next({ name: 'home' })
-  } else {
-    next()
+    return { name: 'home' }
   }
+  return true
 })
 
 export default router

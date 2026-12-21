@@ -1,19 +1,58 @@
 import { computed } from 'vue';
 import { useTestSessionStore } from '../stores/testSession';
-import { QuestionStatus, type QuizConfig, type AttemptRecord } from '../types';
+import { QuestionStatus, type QuizConfig, type AttemptRecord, type SessionConfig } from '../types';
+
+// Module-level state so all composable consumers share the same active question clock.
+let questionStartedAt: number | null = null;
+let activeQuestionId: string | number | null = null;
 
 export function useCbtEngine() {
   const store = useTestSessionStore();
 
+  const isFirstQuestion = computed(() => store.currentIndex === 0);
   const isLastQuestion = computed(() => store.currentIndex === store.questions.length - 1);
 
-  const getCurrentAttempt = (): AttemptRecord => {
-    const q = store.questions[store.currentIndex];
-    return store.attempts[q.id];
+  const getCurrentQuestion = () => store.questions[store.currentIndex];
+
+  const getCurrentAttempt = (): AttemptRecord | undefined => {
+    const q = getCurrentQuestion();
+    return q ? store.attempts[q.id] : undefined;
+  };
+
+  const flushQuestionTime = () => {
+    if (questionStartedAt === null || activeQuestionId === null) return;
+    const elapsedSec = Math.max(0, (Date.now() - questionStartedAt) / 1000);
+    const attempt = store.attempts[activeQuestionId];
+    if (attempt) {
+      attempt.timeSpentSec = Number(((attempt.timeSpentSec ?? 0) + elapsedSec).toFixed(1));
+    }
+    questionStartedAt = Date.now();
+  };
+
+  const startQuestionTimer = () => {
+    const q = getCurrentQuestion();
+    if (!q || !store.isActive || store.isCompleted || !store.hasSeenInstructions) return;
+    if (activeQuestionId !== null && activeQuestionId !== q.id) {
+      flushQuestionTime();
+    }
+    activeQuestionId = q.id;
+    questionStartedAt = Date.now();
+  };
+
+  const pauseQuestionTimer = () => {
+    flushQuestionTime();
+    questionStartedAt = null;
+  };
+
+  const stopQuestionTimer = () => {
+    flushQuestionTime();
+    questionStartedAt = null;
+    activeQuestionId = null;
   };
 
   const clearUnsavedResponse = () => {
     const attempt = getCurrentAttempt();
+    if (!attempt) return;
     if (
       attempt.status === QuestionStatus.NOT_VISITED ||
       attempt.status === QuestionStatus.NOT_ANSWERED
@@ -23,51 +62,61 @@ export function useCbtEngine() {
     }
   };
 
-  const advanceIndex = () => {
+  const switchToIndex = (index: number) => {
+    if (index < 0 || index >= store.questions.length) return;
+    flushQuestionTime();
     clearUnsavedResponse();
+    store.currentIndex = index;
+    const nextQ = store.questions[index];
+    const nextAttempt = store.attempts[nextQ.id];
+    if (nextAttempt && nextAttempt.status === QuestionStatus.NOT_VISITED) {
+      nextAttempt.status = QuestionStatus.NOT_ANSWERED;
+    }
+    activeQuestionId = nextQ.id;
+    if (store.hasSeenInstructions && !store.isCompleted) {
+      questionStartedAt = Date.now();
+    }
+  };
+
+  const advanceIndex = () => {
     if (store.currentIndex < store.questions.length - 1) {
-      store.currentIndex++;
-      const nextQ = store.questions[store.currentIndex];
-      const nextAttempt = store.attempts[nextQ.id];
-      if (nextAttempt && nextAttempt.status === QuestionStatus.NOT_VISITED) {
-        nextAttempt.status = QuestionStatus.NOT_ANSWERED;
-      }
+      switchToIndex(store.currentIndex + 1);
     }
   };
 
   const hasResponded = () => {
     const attempt = getCurrentAttempt();
+    if (!attempt) return false;
     return (attempt.selectedOption !== null && attempt.selectedOption !== '') ||
-           (attempt.textResponse !== null && attempt.textResponse.trim() !== '');
+      (attempt.textResponse !== null && attempt.textResponse.trim() !== '');
   };
 
   const saveAndNext = () => {
     const attempt = getCurrentAttempt();
+    if (!attempt) return;
     attempt.status = hasResponded() ? QuestionStatus.ANSWERED : QuestionStatus.NOT_ANSWERED;
     if (isLastQuestion.value) {
-      // On the last question, open the submit dialog instead of advancing
+      flushQuestionTime();
       store.isSubmitDialogOpen = true;
     } else {
       advanceIndex();
     }
   };
 
-  const saveAndMarkForReview = () => {
-    const attempt = getCurrentAttempt();
-    attempt.status = hasResponded() ? QuestionStatus.ANSWERED_AND_MARKED : QuestionStatus.MARKED_FOR_REVIEW;
-    if (isLastQuestion.value) {
-      store.isSubmitDialogOpen = true;
-    } else {
-      advanceIndex();
-    }
-  };
-
+  // Single GSSSB/GPSSB "Mark for Review & Next" action:
+  // Saves answer if provided (ANSWERED_AND_MARKED, evaluated), otherwise flags unanswered.
   const markForReviewAndNext = () => {
     const attempt = getCurrentAttempt();
-    attempt.selectedOption = null;
-    attempt.textResponse = null;
-    attempt.status = QuestionStatus.MARKED_FOR_REVIEW;
+    if (!attempt) return;
+    if (hasResponded()) {
+      attempt.status = QuestionStatus.ANSWERED_AND_MARKED;
+    } else {
+      attempt.selectedOption = null;
+      attempt.textResponse = null;
+      attempt.status = QuestionStatus.MARKED_FOR_REVIEW;
+    }
     if (isLastQuestion.value) {
+      flushQuestionTime();
       store.isSubmitDialogOpen = true;
     } else {
       advanceIndex();
@@ -76,31 +125,41 @@ export function useCbtEngine() {
 
   const clearResponse = () => {
     const attempt = getCurrentAttempt();
+    if (!attempt) return;
     attempt.selectedOption = null;
     attempt.textResponse = null;
     attempt.status = QuestionStatus.NOT_ANSWERED;
   };
 
   const goToQuestion = (index: number) => {
-    clearUnsavedResponse();
-    if (index >= 0 && index < store.questions.length) {
-      store.currentIndex = index;
-      const targetQ = store.questions[index];
-      const targetAttempt = store.attempts[targetQ.id];
-      if (targetAttempt && targetAttempt.status === QuestionStatus.NOT_VISITED) {
-        targetAttempt.status = QuestionStatus.NOT_ANSWERED;
-      }
+    switchToIndex(index);
+  };
+
+  const previousQuestion = () => {
+    if (!isFirstQuestion.value) {
+      goToQuestion(store.currentIndex - 1);
     }
   };
 
-  const initializeTest = (config: QuizConfig, enableNegativeMarking: boolean) => {
+  const initializeTest = (
+    config: QuizConfig,
+    enableNegativeMarking: boolean,
+    extraConfig?: Partial<Pick<SessionConfig, 'allowOtherOption' | 'enableKeyboardShortcuts' | 'shuffleQuestions' | 'shuffleOptions'>>
+  ) => {
+    stopQuestionTimer();
     store.isActive = true;
     store.isCompleted = false;
+    store.hasSeenInstructions = false;
+    store.endsAt = undefined;
     const trimmedTitle = config.title?.trim();
     store.config = {
       ...(trimmedTitle ? { title: trimmedTitle } : {}),
       duration: config.duration,
-      enableNegativeMarking
+      enableNegativeMarking,
+      allowOtherOption: extraConfig?.allowOtherOption ?? true,
+      enableKeyboardShortcuts: extraConfig?.enableKeyboardShortcuts ?? false,
+      shuffleQuestions: extraConfig?.shuffleQuestions ?? false,
+      shuffleOptions: extraConfig?.shuffleOptions ?? false,
     };
     store.questions = config.questions;
 
@@ -111,25 +170,34 @@ export function useCbtEngine() {
         selectedOption: null,
         textResponse: null,
         status: index === 0 ? QuestionStatus.NOT_ANSWERED : QuestionStatus.NOT_VISITED,
-        manualScore: 0
+        manualScore: undefined,
+        timeSpentSec: 0,
       };
     });
     store.attempts = newAttempts;
     store.currentIndex = 0;
     store.timeRemainingSec = config.duration * 60;
+    store.isSubmitDialogOpen = false;
+    store.isInstructionsOpen = false;
   };
 
   const discardTest = () => {
+    stopQuestionTimer();
     store.clearSession();
   };
 
   return {
+    isFirstQuestion,
     isLastQuestion,
     saveAndNext,
-    saveAndMarkForReview,
     markForReviewAndNext,
     clearResponse,
     goToQuestion,
+    previousQuestion,
+    startQuestionTimer,
+    pauseQuestionTimer,
+    flushQuestionTime,
+    stopQuestionTimer,
     initializeTest,
     discardTest,
   };

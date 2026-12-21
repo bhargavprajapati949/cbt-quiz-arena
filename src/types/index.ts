@@ -4,6 +4,8 @@ export interface RawQuestion {
   question: string;
   options: Record<string, string>; // e.g., { "A": "Option 1", "B": "Option 2" }
   answer: string; // The correct key (e.g., "A") or empty for subjective
+  explanation?: string; // Optional post-test explanation
+  topic?: string; // Optional topic/subject tag for analytics
 }
 
 export interface QuizConfig {
@@ -11,6 +13,8 @@ export interface QuizConfig {
   duration: number; // in minutes
   questions: RawQuestion[];
 }
+
+export type FontScale = 'sm' | 'md' | 'lg';
 
 // 2. Internal State Enums
 export const QuestionStatus = {
@@ -28,35 +32,41 @@ export interface AttemptRecord {
   selectedOption: string | null; // Null if nothing selected. "OTHER" for custom.
   textResponse: string | null; // Used if options are empty or "OTHER" is selected
   status: QuestionStatus;
-  manualScore?: number; // Used post-test for subjective grading
+  manualScore?: number; // Defined once manually graded post-test
+  timeSpentSec?: number; // Cumulative seconds spent viewing this question
 }
 
-// 4. Pinia State Model
+// 4. Shared Session Configuration
+export interface SessionConfig {
+  title?: string;
+  duration: number;
+  enableNegativeMarking: boolean;
+  allowOtherOption?: boolean;
+  enableKeyboardShortcuts?: boolean;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+}
+
+// 5. Pinia State Model
 export interface SessionState {
   isActive: boolean;
   isCompleted: boolean;
-  config: {
-    title?: string;
-    duration: number;
-    enableNegativeMarking: boolean;
-  };
+  hasSeenInstructions: boolean;
+  endsAt?: number;
+  config: SessionConfig;
   questions: RawQuestion[];
   attempts: Record<string | number, AttemptRecord>;
   currentIndex: number;
   timeRemainingSec: number;
 }
 
-// 5. Standalone Interactive HTML Export Payload
+// 6. Standalone Interactive HTML Export Payload
 export interface ExportedResultPayload {
   version: 1;
   exportedAt: string;
   isDarkMode: boolean;
   timeRemainingSec?: number;
-  config: {
-    title?: string;
-    duration: number;
-    enableNegativeMarking: boolean;
-  };
+  config: SessionConfig;
   questions: RawQuestion[];
   attempts: Record<string | number, AttemptRecord>;
 }

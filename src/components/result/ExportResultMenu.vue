@@ -31,19 +31,38 @@ const emit = defineEmits<{
 }>()
 
 const isOpen = ref<boolean>(false)
-const showAiTooltip = ref<boolean>(false)
+const showAiInfo = ref<boolean>(false)
 const menuRef = ref<HTMLElement | null>(null)
+let hoverOpenedAt = 0
+
+const handleInfoMouseEnter = () => {
+  if (!showAiInfo.value) {
+    hoverOpenedAt = Date.now()
+  }
+  showAiInfo.value = true
+}
+
+const handleInfoClick = () => {
+  // Ignore click immediately following hover-open so clicking (i) doesn't toggle it closed.
+  if (showAiInfo.value && Date.now() - hoverOpenedAt < 400) {
+    return
+  }
+  showAiInfo.value = !showAiInfo.value
+}
+
+const aiInfoText =
+  'This text output (.md) is structured so you can share it with an AI (ChatGPT, Gemini, Claude) to analyze mistakes and generate your next test.'
 
 const toggleMenu = () => {
   isOpen.value = !isOpen.value
   if (!isOpen.value) {
-    showAiTooltip.value = false
+    showAiInfo.value = false
   }
 }
 
 const closeMenu = () => {
   isOpen.value = false
-  showAiTooltip.value = false
+  showAiInfo.value = false
 }
 
 const handleDocumentPointerDown = (event: PointerEvent) => {
@@ -97,14 +116,15 @@ onUnmounted(() => {
     <Button
       type="button"
       variant="outline"
-      class="gap-1.5"
+      class="h-9 sm:h-10 gap-1.5"
       aria-haspopup="menu"
       :aria-expanded="isOpen"
+      :aria-label="aiCopied ? 'Copied result summary for AI' : 'Export result options'"
       @click="toggleMenu"
     >
       <Check
         v-if="aiCopied"
-        class="h-4 w-4 text-green-600"
+        class="h-4 w-4 text-green-600 dark:text-green-400"
       />
       <Download
         v-else
@@ -119,11 +139,12 @@ onUnmounted(() => {
       />
     </Button>
 
+    <!-- Viewport-safe fixed sheet on narrow mobile screens, right-aligned dropdown on sm+ -->
     <div
       v-if="isOpen"
       role="menu"
       aria-label="Export result options"
-      class="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover text-popover-foreground shadow-lg p-1.5 z-50"
+      class="fixed left-3 right-3 top-[3.75rem] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 rounded-lg border bg-popover text-popover-foreground shadow-lg p-1.5 z-50"
     >
       <!-- Group 1: Document / Interactive Exports -->
       <div class="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -133,7 +154,7 @@ onUnmounted(() => {
       <button
         type="button"
         role="menuitem"
-        class="w-full flex items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:bg-accent"
+        class="w-full flex items-start gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:bg-accent"
         @click="triggerAction('downloadPdf')"
       >
         <Printer class="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
@@ -152,7 +173,7 @@ onUnmounted(() => {
         type="button"
         role="menuitem"
         :disabled="isExportingHtml"
-        class="w-full flex items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:bg-accent disabled:opacity-50 disabled:pointer-events-none"
+        class="w-full flex items-start gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:bg-accent disabled:opacity-50 disabled:pointer-events-none"
         @click="triggerAction('downloadHtml')"
       >
         <FileDown class="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
@@ -173,55 +194,54 @@ onUnmounted(() => {
         Text &amp; AI Feedback
       </div>
 
-      <div class="relative flex items-center rounded-md transition-colors hover:bg-accent">
-        <button
-          type="button"
-          role="menuitem"
-          class="flex-1 flex items-start gap-2.5 px-2.5 py-2 text-left text-sm focus-visible:outline-none focus-visible:bg-accent rounded-l-md"
-          @click="triggerAction('downloadTextSummary')"
-        >
-          <FileText class="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
-          <div class="min-w-0 flex-1">
-            <div class="font-medium leading-tight">
-              Download text summary
-            </div>
-            <div class="text-xs text-muted-foreground mt-0.5">
-              Structured Markdown (.md)
-            </div>
-          </div>
-        </button>
-
-        <!-- (i) Info icon with hover/focus/tap tooltip -->
-        <div
-          class="relative pr-2 flex items-center"
-          @mouseenter="showAiTooltip = true"
-          @mouseleave="showAiTooltip = false"
-        >
+      <div class="rounded-md transition-colors hover:bg-accent">
+        <div class="flex items-center">
           <button
             type="button"
-            class="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="This text summary (.md) can be shared with an AI to review mistakes and generate your next practice test."
-            @focus="showAiTooltip = true"
-            @blur="showAiTooltip = false"
-            @click.stop.prevent="showAiTooltip = !showAiTooltip"
+            role="menuitem"
+            class="flex-1 flex items-start gap-2.5 px-2.5 py-2.5 text-left text-sm focus-visible:outline-none focus-visible:bg-accent rounded-l-md"
+            @click="triggerAction('downloadTextSummary')"
           >
-            <Info class="h-3.5 w-3.5" />
+            <FileText class="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
+            <div class="min-w-0 flex-1">
+              <div class="font-medium leading-tight">
+                Download text summary
+              </div>
+              <div class="text-xs text-muted-foreground mt-0.5">
+                Structured Markdown (.md)
+              </div>
+            </div>
           </button>
 
-          <div
-            v-if="showAiTooltip"
-            role="tooltip"
-            class="absolute top-full right-0 mt-1.5 w-64 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md z-[60] leading-relaxed"
+          <!-- (i) Info button — expands inline note below so it never obscures "Copy for AI" -->
+          <button
+            type="button"
+            class="mr-1.5 inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :aria-label="aiInfoText"
+            :aria-expanded="showAiInfo"
+            @mouseenter="handleInfoMouseEnter"
+            @mouseleave="showAiInfo = false"
+            @focus="showAiInfo = true"
+            @blur="showAiInfo = false"
+            @click.stop.prevent="handleInfoClick"
           >
-            This text output (.md) is structured so you can share it with an AI (ChatGPT, Gemini, Claude) to analyze mistakes and generate your next test.
-          </div>
+            <Info class="h-4 w-4" />
+          </button>
         </div>
+
+        <p
+          v-if="showAiInfo"
+          role="tooltip"
+          class="mx-2.5 mb-2 rounded-md border bg-background px-2.5 py-2 text-xs text-muted-foreground leading-relaxed"
+        >
+          {{ aiInfoText }}
+        </p>
       </div>
 
       <button
         type="button"
         role="menuitem"
-        class="w-full flex items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:bg-accent"
+        class="w-full flex items-start gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:bg-accent"
         @click="triggerAction('copyForAi')"
       >
         <Sparkles class="h-4 w-4 mt-0.5 shrink-0 text-amber-500" />

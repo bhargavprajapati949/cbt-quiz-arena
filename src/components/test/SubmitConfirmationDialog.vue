@@ -30,51 +30,57 @@ const handleReturn = () => {
     :open="store.isSubmitDialogOpen"
     @update:open="store.isSubmitDialogOpen = $event"
   >
-    <DialogContent class="sm:max-w-md">
+    <DialogContent class="sm:max-w-md max-w-[calc(100vw-2rem)] rounded-lg">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2 text-lg">
           <Send class="h-5 w-5 text-primary" />
           Submit Test?
         </DialogTitle>
         <DialogDescription class="text-sm text-muted-foreground">
-          Please review your progress before final submission. This action cannot be undone.
+          Please review your progress before final submission ({{ store.questions.length }} total questions). This action cannot be undone.
         </DialogDescription>
       </DialogHeader>
 
-      <!-- Session Stats Grid -->
+      <!-- Mutually exclusive counts that sum cleanly to total questions -->
       <div class="grid grid-cols-2 gap-3 py-2">
-        <div class="flex items-center gap-3 rounded-lg border bg-green-50 dark:bg-green-950/30 p-3">
+        <div class="flex items-center gap-3 rounded-lg border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950/30 p-3">
           <CheckCircle2 class="h-6 w-6 text-green-600 dark:text-green-400 shrink-0" />
           <div>
             <p class="text-2xl font-bold text-green-700 dark:text-green-300 leading-none">
               {{ store.sessionStats.answered }}
             </p>
-            <p class="text-xs text-green-600 dark:text-green-400 mt-0.5">
+            <p class="text-xs text-green-700 dark:text-green-400 mt-0.5">
               Answered
+            </p>
+            <p
+              v-if="store.sessionStats.answeredAndMarked > 0"
+              class="text-[10px] text-green-700/80 dark:text-green-400/80"
+            >
+              incl. {{ store.sessionStats.answeredAndMarked }} marked
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-3 rounded-lg border bg-red-50 dark:bg-red-950/30 p-3">
+        <div class="flex items-center gap-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-3">
           <XCircle class="h-6 w-6 text-red-500 dark:text-red-400 shrink-0" />
           <div>
             <p class="text-2xl font-bold text-red-600 dark:text-red-300 leading-none">
-              {{ store.sessionStats.unattempted }}
+              {{ store.sessionStats.notAnswered }}
             </p>
-            <p class="text-xs text-red-500 dark:text-red-400 mt-0.5">
-              Unattempted
+            <p class="text-xs text-red-600 dark:text-red-400 mt-0.5">
+              Not Answered
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-3 rounded-lg border bg-purple-50 dark:bg-purple-950/30 p-3">
+        <div class="flex items-center gap-3 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 p-3">
           <HelpCircle class="h-6 w-6 text-purple-600 dark:text-purple-400 shrink-0" />
           <div>
             <p class="text-2xl font-bold text-purple-700 dark:text-purple-300 leading-none">
               {{ store.sessionStats.markedForReview }}
             </p>
-            <p class="text-xs text-purple-600 dark:text-purple-400 mt-0.5">
-              Marked for Review
+            <p class="text-xs text-purple-700 dark:text-purple-400 mt-0.5">
+              Marked (No Answer)
             </p>
           </div>
         </div>

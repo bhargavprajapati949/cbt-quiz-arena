@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import type { FontScale } from '@/types'
 import { Button } from '@/components/ui/button'
-import { Timer, FileText, Moon, Sun, LogOut } from 'lucide-vue-next'
+import { Timer, FileText, Moon, Sun, LogOut, Info } from 'lucide-vue-next'
 
 const store = useTestSessionStore()
 
@@ -23,11 +24,31 @@ const toggleDarkMode = () => {
 const openSubmitDialog = () => {
   store.isSubmitDialogOpen = true
 }
+
+const openInstructions = () => {
+  store.isInstructionsOpen = true
+}
+
+const setFontScale = (scale: FontScale) => {
+  store.fontScale = scale
+}
+
+const cycleFontScale = () => {
+  const order: FontScale[] = ['sm', 'md', 'lg']
+  const nextIdx = (order.indexOf(store.fontScale) + 1) % order.length
+  store.fontScale = order[nextIdx]
+}
+
+const fontLabelMap: Record<FontScale, string> = {
+  sm: 'A-',
+  md: 'A',
+  lg: 'A+',
+}
 </script>
 
 <template>
   <header class="no-print sticky top-0 z-50 w-full border-b bg-background shadow-sm">
-    <div class="flex h-14 items-center justify-between px-4 gap-2">
+    <div class="flex h-14 items-center justify-between px-3 sm:px-4 gap-2">
       <!-- Left: App Brand -->
       <div class="flex items-center gap-2 shrink-0">
         <div class="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
@@ -37,7 +58,7 @@ const openSubmitDialog = () => {
       </div>
 
       <!-- Center: Quiz Name -->
-      <div class="flex items-center justify-center min-w-0">
+      <div class="flex items-center justify-center min-w-0 flex-1">
         <span
           class="text-sm font-semibold sm:text-base truncate"
           :title="store.config.title || 'Quiz'"
@@ -47,25 +68,73 @@ const openSubmitDialog = () => {
       </div>
 
       <!-- Right: Controls -->
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+        <!-- Font size toggle: segmented on md+, compact cycle button on smaller screens -->
+        <div
+          class="hidden md:inline-flex items-center rounded-md border bg-muted/40 p-0.5"
+          role="group"
+          aria-label="Question text size"
+        >
+          <button
+            v-for="scale in (['sm', 'md', 'lg'] as FontScale[])"
+            :key="scale"
+            type="button"
+            class="px-2 py-1 text-xs font-semibold rounded transition-colors"
+            :class="store.fontScale === scale
+              ? 'bg-background text-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'"
+            :aria-pressed="store.fontScale === scale"
+            :aria-label="`Font size ${scale === 'sm' ? 'small' : scale === 'md' ? 'medium' : 'large'}`"
+            @click="setFontScale(scale)"
+          >
+            {{ fontLabelMap[scale] }}
+          </button>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="md:hidden h-9 w-9 rounded-md text-xs font-bold"
+          :aria-label="`Change font size (current: ${store.fontScale})`"
+          @click="cycleFontScale"
+        >
+          {{ fontLabelMap[store.fontScale] }}
+        </Button>
+
+        <!-- Instructions -->
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          class="h-9 px-2 lg:px-2.5 gap-1.5"
+          aria-label="View test instructions"
+          @click="openInstructions"
+        >
+          <Info class="h-4 w-4" />
+          <span class="hidden lg:inline">Instructions</span>
+        </Button>
+
         <!-- Timer (only shown during active test) -->
         <div
           v-if="store.isActive && !store.isCompleted"
-          class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors"
+          class="flex items-center gap-1 sm:gap-1.5 rounded-md border px-2 sm:px-2.5 py-1.5 transition-colors"
           :class="isLowTime
             ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
             : 'border-border'"
+          aria-label="Time remaining"
         >
-          <Timer class="h-4 w-4" />
-          <span class="text-sm font-mono font-bold tabular-nums">{{ formattedTime }}</span>
+          <Timer class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+          <span class="text-xs sm:text-sm font-mono font-bold tabular-nums">{{ formattedTime }}</span>
         </div>
 
-        <!-- End Test button – accessible to mobile users without opening the drawer -->
+        <!-- End Test button -->
         <Button
           v-if="store.isActive && !store.isCompleted"
+          type="button"
           variant="outline"
           size="sm"
-          class="gap-1.5 border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/30"
+          aria-label="End Test"
+          class="h-9 px-2 sm:px-3 gap-1.5 border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/30"
           @click="openSubmitDialog"
         >
           <LogOut class="h-4 w-4" />
@@ -74,6 +143,7 @@ const openSubmitDialog = () => {
 
         <!-- Dark Mode Toggle -->
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           class="h-9 w-9 rounded-md"

@@ -1,4 +1,4 @@
-import type { QuizConfig } from '@/types'
+import type { QuizConfig, RawQuestion } from '@/types'
 
 export type JsonParseResult =
   | { ok: true; data: unknown }
@@ -30,7 +30,8 @@ export function parseJsonSyntax(raw: string): JsonParseResult {
 }
 
 /**
- * Validates that a parsed JSON value conforms to the CBT QuizConfig schema.
+ * Validates that a parsed JSON value conforms to the CBT QuizConfig schema,
+ * including per-question checks for duplicate IDs, options shape, and valid answer keys.
  */
 export function validateQuizSchema(data: unknown): QuizValidationResult {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
@@ -55,16 +56,98 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
     }
   }
 
+  const seenIds = new Set<string>()
+  const normalizedQuestions: RawQuestion[] = []
+
+  for (let i = 0; i < record.questions.length; i++) {
+    const label = `Question #${i + 1}`
+    const item = record.questions[i]
+
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      return { ok: false, error: `${label}: must be a JSON object.` }
+    }
+
+    const q = item as Record<string, unknown>
+    if (
+      (typeof q.id !== 'string' && typeof q.id !== 'number') ||
+      (typeof q.id === 'string' && q.id.trim() === '')
+    ) {
+      return { ok: false, error: `${label}: missing a valid "id" (number or non-empty string).` }
+    }
+
+    const idKey = String(q.id)
+    if (seenIds.has(idKey)) {
+      return { ok: false, error: `${label}: duplicate id "${idKey}". Every question must have a unique id.` }
+    }
+    seenIds.add(idKey)
+
+    if (typeof q.question !== 'string' || q.question.trim() === '') {
+      return { ok: false, error: `${label}: "question" text must be a non-empty string.` }
+    }
+
+    if (typeof q.options !== 'object' || q.options === null || Array.isArray(q.options)) {
+      return {
+        ok: false,
+        error: `${label}: "options" must be an object (e.g. { "A": "..." }) or {} for subjective questions.`,
+      }
+    }
+
+    const optionsRecord: Record<string, string> = {}
+    for (const [optKey, optVal] of Object.entries(q.options as Record<string, unknown>)) {
+      if (typeof optVal !== 'string') {
+        return {
+          ok: false,
+          error: `${label}: option "${optKey}" value must be a string.`,
+        }
+      }
+      optionsRecord[optKey] = optVal
+    }
+
+    const optionKeys = Object.keys(optionsRecord)
+    const rawAnswer = q.answer === undefined || q.answer === null ? '' : q.answer
+    if (typeof rawAnswer !== 'string') {
+      return { ok: false, error: `${label}: "answer" must be a string.` }
+    }
+
+    if (optionKeys.length > 0) {
+      if (!optionKeys.includes(rawAnswer)) {
+        return {
+          ok: false,
+          error: `${label}: answer "${rawAnswer}" does not match available options (${optionKeys.join(', ')}).`,
+        }
+      }
+    }
+
+    const normalized: RawQuestion = {
+      id: q.id,
+      question: q.question,
+      options: optionsRecord,
+      answer: rawAnswer,
+    }
+
+    if (typeof q.explanation === 'string' && q.explanation.trim() !== '') {
+      normalized.explanation = q.explanation.trim()
+    }
+    if (typeof q.topic === 'string' && q.topic.trim() !== '') {
+      normalized.topic = q.topic.trim()
+    }
+
+    normalizedQuestions.push(normalized)
+  }
+
   const rawTitle = record.title ?? record.testName ?? record.name
   const normalizedTitle =
     typeof rawTitle === 'string' && rawTitle.trim() !== '' ? rawTitle.trim() : undefined
 
+  const duration =
+    typeof record.duration === 'number' && Number.isFinite(record.duration) && record.duration > 0
+      ? record.duration
+      : 60
+
   const config: QuizConfig = {
-    ...(record as unknown as QuizConfig),
     ...(normalizedTitle ? { title: normalizedTitle } : {}),
-  }
-  if (!normalizedTitle) {
-    delete config.title
+    duration,
+    questions: normalizedQuestions,
   }
 
   return {

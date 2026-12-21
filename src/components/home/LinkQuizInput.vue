@@ -37,11 +37,15 @@ const handleLoad = () => {
 
 const copyShareLink = async () => {
   if (!shareableUrl.value) return
-  await navigator.clipboard.writeText(shareableUrl.value)
-  shareCopied.value = true
-  setTimeout(() => {
-    shareCopied.value = false
-  }, 2000)
+  try {
+    await navigator.clipboard.writeText(shareableUrl.value)
+    shareCopied.value = true
+    setTimeout(() => {
+      shareCopied.value = false
+    }, 2000)
+  } catch {
+    // Fallback ignored silently if clipboard is blocked
+  }
 }
 </script>
 

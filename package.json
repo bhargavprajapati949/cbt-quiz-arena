@@ -13,7 +13,6 @@
     "lint": "eslint . --fix"
   },
   "dependencies": {
-    "@lucide/vue": "^1.41.0",
     "@vueuse/core": "^14.4.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -23,13 +22,13 @@
     "markdown-it": "^15.0.1",
     "pinia": "^4.0.3",
     "pinia-plugin-persistedstate": "^4.7.1",
-    "radix-vue": "^1.9.17",
     "reka-ui": "^2.10.4",
     "tailwind-merge": "^3.6.0",
     "vue": "^3.5.41",
     "vue-router": "^5.3.1"
   },
   "devDependencies": {
+    "@tailwindcss/typography": "^0.5.20",
     "@types/dompurify": "^3.0.5",
     "@types/katex": "^0.16.8",
     "@types/markdown-it": "^14.2.0",

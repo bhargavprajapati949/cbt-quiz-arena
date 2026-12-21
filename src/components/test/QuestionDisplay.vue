@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { renderRichText, renderRichInline, hasVisualOptions } from '@/lib/renderRichContent'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Button } from '@/components/ui/button'
+import { LayoutGrid } from 'lucide-vue-next'
+
+const emit = defineEmits<{
+  openPalette: []
+}>()
 
 const store = useTestSessionStore()
 
@@ -17,6 +23,32 @@ const currentAttempt = computed(() => {
   return store.attempts[currentQuestion.value.id] ?? null
 })
 
+const allowOtherOption = computed(() => store.config.allowOtherOption !== false)
+
+const fontScaleClass = computed(() => {
+  switch (store.fontScale) {
+    case 'sm':
+      return 'text-xs sm:text-sm'
+    case 'lg':
+      return 'text-base sm:text-lg'
+    case 'md':
+    default:
+      return 'text-sm sm:text-base'
+  }
+})
+
+const proseScaleClass = computed(() => {
+  switch (store.fontScale) {
+    case 'sm':
+      return 'prose-sm'
+    case 'lg':
+      return 'prose-base sm:prose-lg'
+    case 'md':
+    default:
+      return 'prose-sm sm:prose-base'
+  }
+})
+
 const renderedQuestion = computed(() => {
   if (!currentQuestion.value) return ''
   return renderRichText(currentQuestion.value.question)
@@ -25,8 +57,7 @@ const renderedQuestion = computed(() => {
 const optionEntries = computed(() => {
   if (!currentQuestion.value) return []
   const entries = Object.entries(currentQuestion.value.options)
-  // Add "Other" option for MCQ questions
-  if (entries.length > 0) {
+  if (entries.length > 0 && allowOtherOption.value) {
     entries.push(['OTHER', 'Other (Write Answer)'])
   }
   return entries
@@ -51,7 +82,6 @@ const selectedOption = computed({
   set: (val: string) => {
     if (currentAttempt.value) {
       currentAttempt.value.selectedOption = val || null
-      // Clear text response if switching away from OTHER
       if (val !== 'OTHER' && !isSubjective.value) {
         currentAttempt.value.textResponse = null
       }
@@ -68,15 +98,19 @@ const textResponse = computed({
   }
 })
 
-// Render option text supporting inline Markdown, KaTeX, and SVG/images
 const renderOptionText = (text: string): string => {
   return renderRichInline(text)
 }
 
-// Watch for question changes to ensure attempt exists
-watch(() => store.currentIndex, () => {
-  // Attempt should already exist from initialization
-}, { immediate: true })
+const getOptionAriaLabel = (key: string, value: string): string => {
+  if (key === 'OTHER') return 'Other (Write custom answer)'
+  const stripped = value
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' [Diagram] ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return stripped ? `${key}. ${stripped}` : `Option ${key}`
+}
 </script>
 
 <template>
@@ -84,54 +118,99 @@ watch(() => store.currentIndex, () => {
     v-if="currentQuestion"
     class="flex-1 overflow-y-auto p-4 sm:p-6"
   >
+    <!-- Accessible page heading -->
+    <h1 class="sr-only">
+      {{ store.config.title || 'Quiz' }} — Question {{ store.currentIndex + 1 }} of {{ store.questions.length }}
+    </h1>
+
     <!-- Question Header -->
     <div class="mb-4">
-      <div class="flex items-center gap-2 mb-3">
-        <span class="inline-flex items-center justify-center h-7 w-auto min-w-[28px] px-2 rounded-md bg-primary text-primary-foreground text-sm font-bold">
-          Q{{ store.currentIndex + 1 }}
-        </span>
-        <span class="text-xs text-muted-foreground">
-          of {{ store.questions.length }}
-        </span>
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center justify-center h-7 w-auto min-w-[28px] px-2 rounded-md bg-primary text-primary-foreground text-sm font-bold">
+            Q{{ store.currentIndex + 1 }}
+          </span>
+          <span class="text-xs text-muted-foreground">
+            of {{ store.questions.length }}
+          </span>
+        </div>
+
+        <!-- Mobile Palette trigger (replaces overlapping floating FAB) -->
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="lg:hidden h-9 gap-1.5"
+          aria-label="Open Question Palette"
+          @click="emit('openPalette')"
+        >
+          <LayoutGrid class="h-4 w-4" />
+          <span class="text-xs font-medium">Palette ({{ store.currentIndex + 1 }}/{{ store.questions.length }})</span>
+        </Button>
       </div>
 
       <!-- eslint-disable-next-line vue/no-v-html -->
       <div
-        class="prose prose-sm max-w-none quiz-rich-content"
+        class="prose dark:prose-invert max-w-none quiz-rich-content"
+        :class="proseScaleClass"
         v-html="renderedQuestion"
       />
     </div>
 
-    <!-- MCQ Options -->
+    <!-- MCQ Options (keyed by question ID to prevent stale aria-label reuse) -->
     <div
       v-if="!isSubjective"
       class="mt-6"
     >
       <RadioGroup
+        :key="currentQuestion.id"
         v-model="selectedOption"
         :class="isVisualOptions ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'space-y-3'"
       >
         <Label
           v-for="[key, value] in optionEntries"
-          :key="key"
-          :for="`option-${key}`"
-          class="flex items-start space-x-3 rounded-lg border p-3 transition-colors hover:bg-accent/50 cursor-pointer font-normal leading-relaxed"
+          :key="`${currentQuestion.id}-${key}`"
+          :for="`option-${currentQuestion.id}-${key}`"
+          class="flex rounded-lg border p-3 transition-colors hover:bg-accent/50 cursor-pointer font-normal leading-relaxed"
           :class="[
+            fontScaleClass,
             selectedOption === key ? 'border-primary bg-primary/5' : 'border-border',
-            isVisualOptions && key === 'OTHER' ? 'sm:col-span-2' : '',
-            isVisualOptions && key !== 'OTHER' ? 'quiz-option-visual' : '',
+            isVisualOptions && key === 'OTHER' ? 'sm:col-span-2 items-center gap-3' : '',
+            isVisualOptions && key !== 'OTHER' ? 'quiz-option-visual flex-col items-stretch gap-2' : 'items-start gap-3',
           ]"
         >
-          <RadioGroupItem
-            :id="`option-${key}`"
-            :value="key"
-            class="mt-0.5"
-          />
-          <span class="flex-1 min-w-0 quiz-rich-content">
-            <span class="font-semibold mr-2">{{ key }}.</span>
+          <template v-if="isVisualOptions && key !== 'OTHER'">
+            <div class="flex items-center gap-2">
+              <RadioGroupItem
+                :id="`option-${currentQuestion.id}-${key}`"
+                :value="key"
+                :aria-label="getOptionAriaLabel(key, value)"
+              />
+              <span class="font-semibold text-sm">{{ key }}.</span>
+            </div>
             <!-- eslint-disable-next-line vue/no-v-html -->
-            <span v-html="renderOptionText(value)" />
-          </span>
+            <div
+              class="flex-1 flex items-center justify-center quiz-rich-content min-w-0"
+              v-html="renderOptionText(value)"
+            />
+          </template>
+
+          <template v-else>
+            <RadioGroupItem
+              :id="`option-${currentQuestion.id}-${key}`"
+              :value="key"
+              :aria-label="getOptionAriaLabel(key, value)"
+              class="mt-0.5 shrink-0"
+            />
+            <span class="flex-1 min-w-0 quiz-rich-content">
+              <span
+                v-if="key !== 'OTHER'"
+                class="font-semibold mr-2"
+              >{{ key }}.</span>
+              <!-- eslint-disable-next-line vue/no-v-html -->
+              <span v-html="renderOptionText(value)" />
+            </span>
+          </template>
         </Label>
       </RadioGroup>
     </div>
@@ -141,13 +220,18 @@ watch(() => store.currentIndex, () => {
       v-if="showTextarea"
       class="mt-4"
     >
-      <Label class="text-sm font-medium text-muted-foreground mb-2 block">
+      <Label
+        :for="`response-${currentQuestion.id}`"
+        class="text-sm font-medium text-muted-foreground mb-2 block"
+      >
         {{ isSubjective ? 'Write your answer below:' : 'Enter your custom answer:' }}
       </Label>
       <Textarea
+        :id="`response-${currentQuestion.id}`"
         v-model="textResponse"
         :placeholder="isSubjective ? 'Type your answer here...' : 'Type your custom answer here...'"
         class="w-full h-32 resize-y"
+        :class="fontScaleClass"
       />
     </div>
   </div>

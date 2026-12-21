@@ -7,6 +7,8 @@ export interface ScoringResult {
   incorrect: number
   unattempted: number
   subjective: number
+  gradedSubjective: number
+  pendingGrading: number
   manualTotal: number
   total: number
   maxMarks: number
@@ -24,8 +26,12 @@ export interface QuestionReview {
   isOther: boolean
   isUnattempted: boolean
   isMarkedForReview: boolean
+  isManuallyGraded: boolean
   manualScore: number
+  timeSpentSec: number
   textResponse: string | null
+  explanation?: string
+  topic?: string
 }
 
 /**
@@ -35,12 +41,13 @@ export function computeScoringResult(
   questions: RawQuestion[],
   attempts: Record<string | number, AttemptRecord>,
   enableNegativeMarking: boolean,
-  manualScores?: Record<string | number, number>
+  manualScores?: Record<string | number, number | undefined>
 ): ScoringResult {
   let correct = 0
   let incorrect = 0
   let unattempted = 0
   let subjective = 0
+  let gradedSubjective = 0
   let manualTotal = 0
 
   for (const q of questions) {
@@ -55,7 +62,14 @@ export function computeScoringResult(
 
     if (isSubjectiveQ || isOther) {
       subjective++
-      manualTotal += manualScores?.[q.id] ?? attempt.manualScore ?? 0
+      const explicitScore =
+        manualScores && Object.prototype.hasOwnProperty.call(manualScores, q.id)
+          ? manualScores[q.id]
+          : attempt.manualScore
+      if (typeof explicitScore === 'number') {
+        gradedSubjective++
+        manualTotal += explicitScore
+      }
       continue
     }
 
@@ -84,6 +98,8 @@ export function computeScoringResult(
     incorrect,
     unattempted,
     subjective,
+    gradedSubjective,
+    pendingGrading: Math.max(0, subjective - gradedSubjective),
     manualTotal,
     total,
     maxMarks: questions.length,
@@ -96,7 +112,7 @@ export function computeScoringResult(
 export function buildQuestionReviews(
   questions: RawQuestion[],
   attempts: Record<string | number, AttemptRecord>,
-  manualScores?: Record<string | number, number>
+  manualScores?: Record<string | number, number | undefined>
 ): QuestionReview[] {
   return questions.map((q, index) => {
     const attempt = attempts[q.id]
@@ -112,6 +128,13 @@ export function buildQuestionReviews(
       attempt?.status === QuestionStatus.MARKED_FOR_REVIEW ||
       attempt?.status === QuestionStatus.ANSWERED_AND_MARKED
 
+    const explicitScore =
+      manualScores && Object.prototype.hasOwnProperty.call(manualScores, q.id)
+        ? manualScores[q.id]
+        : attempt?.manualScore
+
+    const isManuallyGraded = typeof explicitScore === 'number'
+
     return {
       index,
       questionId: q.id,
@@ -124,8 +147,12 @@ export function buildQuestionReviews(
       isOther,
       isUnattempted: isUnattempted && !isSubjectiveQ && !isOther,
       isMarkedForReview,
-      manualScore: manualScores?.[q.id] ?? attempt?.manualScore ?? 0,
+      isManuallyGraded,
+      manualScore: isManuallyGraded ? explicitScore : 0,
+      timeSpentSec: attempt?.timeSpentSec ?? 0,
       textResponse: attempt?.textResponse ?? null,
+      explanation: q.explanation,
+      topic: q.topic,
     }
   })
 }

@@ -15,7 +15,7 @@ export interface AiReportInput {
   }
   questions: RawQuestion[]
   attempts: Record<string | number, AttemptRecord>
-  manualScores?: Record<string | number, number>
+  manualScores?: Record<string | number, number | undefined>
   timeRemainingSec?: number
 }
 

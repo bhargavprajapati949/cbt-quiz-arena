@@ -71,9 +71,12 @@ const handleDrop = (event: DragEvent) => {
       @click="fileInput?.click()"
     >
       <input
+        id="quiz-file-input"
         ref="fileInput"
+        name="quiz-file"
         type="file"
         accept=".json"
+        aria-label="Upload quiz JSON file"
         class="hidden"
         @change="handleFileInput"
       >

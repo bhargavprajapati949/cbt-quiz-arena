@@ -18,7 +18,7 @@ import ExportResultMenu from '@/components/result/ExportResultMenu.vue'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Home, CheckCircle, XCircle, MinusCircle, Filter } from 'lucide-vue-next'
+import { Home, CheckCircle, XCircle, MinusCircle, Filter, PenLine, X } from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
   standalone?: boolean
@@ -40,20 +40,39 @@ const store = useTestSessionStore()
 const renderSafe = (text: string): string => renderRichText(text)
 const renderSafeOption = (text: string): string => renderRichInline(text)
 
-// Local ref tracking manual scores separately to trigger reactivity
-const manualScores = ref<Record<string | number, number>>({})
+const proseScaleClass = computed(() => {
+  switch (store.fontScale) {
+    case 'sm':
+      return 'prose-sm'
+    case 'lg':
+      return 'prose-base sm:prose-lg'
+    case 'md':
+    default:
+      return 'prose-sm'
+  }
+})
 
-// Initialize manual scores from store
+// Local ref tracking manual scores separately (undefined = pending grading)
+const manualScores = ref<Record<string | number, number | undefined>>({})
+
 for (const q of store.questions) {
   const attempt = store.attempts[q.id]
-  if (attempt) {
-    manualScores.value[q.id] = attempt.manualScore ?? 0
+  if (attempt && typeof attempt.manualScore === 'number') {
+    manualScores.value[q.id] = attempt.manualScore
   }
 }
 
 const updateManualScore = (qId: string | number, value: string) => {
   const minScore = store.config.enableNegativeMarking ? -0.25 : 0
   const maxScore = 1
+  if (value.trim() === '') {
+    delete manualScores.value[qId]
+    const attempt = store.attempts[qId]
+    if (attempt) {
+      attempt.manualScore = undefined
+    }
+    return
+  }
   const parsed = Math.min(maxScore, Math.max(minScore, parseFloat(value) || 0))
   manualScores.value[qId] = parsed
   const attempt = store.attempts[qId]
@@ -91,6 +110,10 @@ const toggleFilter = (category: string) => {
   }
 }
 
+const clearFilters = () => {
+  activeFilters.value = []
+}
+
 const isFilterActive = (category: string): boolean => {
   return activeFilters.value.includes(category)
 }
@@ -120,6 +143,7 @@ const formattedExportDate = computed(() => {
 })
 
 const aiCopied = ref<boolean>(false)
+const copyError = ref<string | null>(null)
 
 const getAiReportInput = () => ({
   config: { ...store.config },
@@ -130,18 +154,20 @@ const getAiReportInput = () => ({
 })
 
 const handleDownloadTextSummary = () => {
+  copyError.value = null
   downloadAiFeedbackMarkdown(getAiReportInput())
 }
 
 const handleCopyForAi = async () => {
+  copyError.value = null
   try {
     await copyAiFeedbackMarkdown(getAiReportInput())
     aiCopied.value = true
     setTimeout(() => {
       aiCopied.value = false
     }, 2000)
-  } catch (error) {
-    console.error('Failed to copy AI summary to clipboard:', error)
+  } catch {
+    copyError.value = 'Could not copy to clipboard. Use "Download text summary" instead.'
   }
 }
 
@@ -178,8 +204,10 @@ const handlePrint = () => {
         />
         <Button
           v-if="!standalone"
+          type="button"
           variant="outline"
-          class="gap-1.5 text-red-600 border-red-300 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/30"
+          class="h-9 sm:h-10 gap-1.5"
+          aria-label="Exit to Home"
           @click="emit('exit')"
         >
           <Home class="h-4 w-4" />
@@ -187,6 +215,13 @@ const handlePrint = () => {
         </Button>
       </template>
     </PageHeader>
+
+    <div
+      v-if="copyError"
+      class="no-print bg-amber-50 border-b border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200 px-4 py-2 text-sm text-center"
+    >
+      {{ copyError }}
+    </div>
 
     <div class="container max-w-5xl mx-auto py-6 px-4">
       <div class="mb-6">
@@ -205,7 +240,7 @@ const handlePrint = () => {
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-8">
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-blue-600">
+            <p class="text-2xl font-bold text-blue-600 dark:text-blue-400">
               {{ scoringResult.total.toFixed(2) }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
@@ -225,7 +260,7 @@ const handlePrint = () => {
         </Card>
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-green-600">
+            <p class="text-2xl font-bold text-green-600 dark:text-green-400">
               {{ scoringResult.correct }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
@@ -235,7 +270,7 @@ const handlePrint = () => {
         </Card>
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-red-600">
+            <p class="text-2xl font-bold text-red-600 dark:text-red-400">
               {{ scoringResult.incorrect }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
@@ -245,7 +280,7 @@ const handlePrint = () => {
         </Card>
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-gray-500">
+            <p class="text-2xl font-bold text-muted-foreground">
               {{ scoringResult.unattempted }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
@@ -255,11 +290,11 @@ const handlePrint = () => {
         </Card>
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-amber-600">
-              {{ scoringResult.subjective }}
+            <p class="text-2xl font-bold text-amber-600 dark:text-amber-400">
+              {{ scoringResult.pendingGrading }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
-              Pending Grading
+              {{ scoringResult.subjective > 0 && scoringResult.pendingGrading === 0 ? 'All Graded' : 'Pending Grading' }}
             </p>
           </CardContent>
         </Card>
@@ -268,7 +303,7 @@ const handlePrint = () => {
       <!-- Negative Marking Note -->
       <div
         v-if="store.config.enableNegativeMarking"
-        class="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800"
+        class="mb-6 p-3 bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 rounded-lg text-sm text-amber-800 dark:text-amber-200"
       >
         ⚠️ Negative marking is enabled: -0.25 per incorrect answer.
       </div>
@@ -282,9 +317,11 @@ const handlePrint = () => {
       <div class="flex flex-wrap items-center gap-2 mb-5 print:hidden">
         <Filter class="h-4 w-4 text-muted-foreground shrink-0" />
         <button
-          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors"
+          type="button"
+          :aria-pressed="isFilterActive('correct')"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors min-h-[36px]"
           :class="isFilterActive('correct')
-            ? 'bg-green-100 border-green-400 text-green-800 dark:bg-green-950/40 dark:border-green-600 dark:text-green-300'
+            ? 'bg-green-100 border-green-400 text-green-800 dark:bg-green-950/50 dark:border-green-600 dark:text-green-300'
             : 'bg-background border-border text-muted-foreground hover:bg-accent'"
           @click="toggleFilter('correct')"
         >
@@ -292,9 +329,11 @@ const handlePrint = () => {
           Correct ({{ scoringResult.correct }})
         </button>
         <button
-          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors"
+          type="button"
+          :aria-pressed="isFilterActive('incorrect')"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors min-h-[36px]"
           :class="isFilterActive('incorrect')
-            ? 'bg-red-100 border-red-400 text-red-800 dark:bg-red-950/40 dark:border-red-600 dark:text-red-300'
+            ? 'bg-red-100 border-red-400 text-red-800 dark:bg-red-950/50 dark:border-red-600 dark:text-red-300'
             : 'bg-background border-border text-muted-foreground hover:bg-accent'"
           @click="toggleFilter('incorrect')"
         >
@@ -302,9 +341,11 @@ const handlePrint = () => {
           Incorrect ({{ scoringResult.incorrect }})
         </button>
         <button
-          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors"
+          type="button"
+          :aria-pressed="isFilterActive('unattempted')"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors min-h-[36px]"
           :class="isFilterActive('unattempted')
-            ? 'bg-gray-200 border-gray-400 text-gray-800 dark:bg-gray-800 dark:border-gray-500 dark:text-gray-300'
+            ? 'bg-gray-200 border-gray-400 text-gray-800 dark:bg-slate-800 dark:border-slate-500 dark:text-slate-200'
             : 'bg-background border-border text-muted-foreground hover:bg-accent'"
           @click="toggleFilter('unattempted')"
         >
@@ -313,13 +354,25 @@ const handlePrint = () => {
         </button>
         <button
           v-if="scoringResult.subjective > 0"
-          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors"
+          type="button"
+          :aria-pressed="isFilterActive('subjective')"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors min-h-[36px]"
           :class="isFilterActive('subjective')
-            ? 'bg-amber-100 border-amber-400 text-amber-800 dark:bg-amber-950/40 dark:border-amber-600 dark:text-amber-300'
+            ? 'bg-amber-100 border-amber-400 text-amber-800 dark:bg-amber-950/50 dark:border-amber-600 dark:text-amber-300'
             : 'bg-background border-border text-muted-foreground hover:bg-accent'"
           @click="toggleFilter('subjective')"
         >
+          <PenLine class="h-3.5 w-3.5" />
           Subjective ({{ scoringResult.subjective }})
+        </button>
+        <button
+          v-if="activeFilters.length > 0"
+          type="button"
+          class="inline-flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          @click="clearFilters"
+        >
+          <X class="h-3.5 w-3.5" />
+          Clear Filters
         </button>
       </div>
 
@@ -328,7 +381,30 @@ const handlePrint = () => {
         {{ printHeaderLabel }}
       </div>
 
-      <div class="space-y-4">
+      <!-- Empty Filter State -->
+      <Card
+        v-if="filteredQuestions.length === 0"
+        class="text-center py-10"
+      >
+        <CardContent class="space-y-3">
+          <p class="text-sm text-muted-foreground">
+            No questions match the selected filter(s).
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            @click="clearFilters"
+          >
+            Show All Questions
+          </Button>
+        </CardContent>
+      </Card>
+
+      <div
+        v-else
+        class="space-y-4"
+      >
         <Card
           v-for="review in filteredQuestions"
           :key="review.questionId"
@@ -341,7 +417,8 @@ const handlePrint = () => {
               </span>
               <!-- eslint-disable-next-line vue/no-v-html -->
               <span
-                class="prose prose-sm max-w-none flex-1 quiz-rich-content"
+                class="prose dark:prose-invert max-w-none flex-1 quiz-rich-content"
+                :class="proseScaleClass"
                 v-html="renderSafe(review.questionText)"
               />
             </CardTitle>
@@ -350,7 +427,7 @@ const handlePrint = () => {
             <!-- Unattempted Badge -->
             <div
               v-if="review.isUnattempted"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-100 text-gray-500 text-xs font-medium"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300 text-xs font-medium"
             >
               <MinusCircle class="h-3.5 w-3.5" />
               Unattempted
@@ -364,40 +441,74 @@ const handlePrint = () => {
               <div
                 v-for="[key, value] in Object.entries(review.options)"
                 :key="key"
-                class="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors"
+                class="flex rounded-lg border px-3 py-2.5 text-sm transition-colors"
                 :class="[
-                  hasVisualOptions(review.options) ? 'quiz-option-visual' : '',
+                  hasVisualOptions(review.options) ? 'quiz-option-visual flex-col items-stretch gap-2' : 'items-start gap-2.5',
                   // User selected this AND it's correct → solid green
                   review.selectedOptionKey === key && key === review.correctAnswerKey
-                    ? 'bg-green-50 border-green-400 text-green-900'
+                    ? 'bg-green-50 border-green-400 text-green-900 dark:bg-green-950/45 dark:border-green-600 dark:text-green-200'
                     // User selected this AND it's wrong → solid red
                     : review.selectedOptionKey === key && key !== review.correctAnswerKey
-                      ? 'bg-red-50 border-red-400 text-red-900'
+                      ? 'bg-red-50 border-red-400 text-red-900 dark:bg-red-950/45 dark:border-red-600 dark:text-red-200'
                       // This is the correct answer but user picked something else or skipped → dashed green
                       : key === review.correctAnswerKey && (review.isUnattempted || (!review.isCorrect && !review.isSubjective && !review.isOther))
-                        ? 'border-dashed border-green-500 bg-green-50/30'
+                        ? 'border-dashed border-green-500 bg-green-50/40 text-green-900 dark:border-green-500/80 dark:bg-green-950/25 dark:text-green-200'
                         // Default
-                        : 'border-border bg-background'
+                        : 'border-border bg-background text-foreground'
                 ]"
               >
-                <!-- Icon per option -->
-                <template v-if="review.selectedOptionKey === key && key === review.correctAnswerKey">
-                  <CheckCircle class="h-4 w-4 text-green-600 shrink-0 mt-0.5" />
-                </template>
-                <template v-else-if="review.selectedOptionKey === key && key !== review.correctAnswerKey">
-                  <XCircle class="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
-                </template>
-                <template v-else-if="key === review.correctAnswerKey && (review.isUnattempted || (!review.isCorrect && !review.isSubjective && !review.isOther))">
-                  <CheckCircle class="h-4 w-4 text-green-500 shrink-0 mt-0.5" />
-                </template>
-                <template v-else>
-                  <span class="h-4 w-4 shrink-0 mt-0.5 rounded-full border border-muted-foreground/30 inline-block" />
-                </template>
-                <span class="flex-1 min-w-0 quiz-rich-content">
-                  <span class="font-semibold mr-1.5">{{ key }}.</span>
+                <template v-if="hasVisualOptions(review.options)">
+                  <div class="flex items-center gap-2">
+                    <CheckCircle
+                      v-if="review.selectedOptionKey === key && key === review.correctAnswerKey"
+                      class="h-4 w-4 text-green-600 dark:text-green-400 shrink-0"
+                    />
+                    <XCircle
+                      v-else-if="review.selectedOptionKey === key && key !== review.correctAnswerKey"
+                      class="h-4 w-4 text-red-600 dark:text-red-400 shrink-0"
+                    />
+                    <CheckCircle
+                      v-else-if="key === review.correctAnswerKey && (review.isUnattempted || (!review.isCorrect && !review.isSubjective && !review.isOther))"
+                      class="h-4 w-4 text-green-600 dark:text-green-400 shrink-0"
+                    />
+                    <span
+                      v-else
+                      class="h-4 w-4 shrink-0 inline-block"
+                      aria-hidden="true"
+                    />
+                    <span class="font-semibold">{{ key }}.</span>
+                  </div>
                   <!-- eslint-disable-next-line vue/no-v-html -->
-                  <span v-html="renderSafeOption(value)" />
-                </span>
+                  <div
+                    class="flex-1 flex items-center justify-center quiz-rich-content min-w-0"
+                    v-html="renderSafeOption(value)"
+                  />
+                </template>
+
+                <template v-else>
+                  <CheckCircle
+                    v-if="review.selectedOptionKey === key && key === review.correctAnswerKey"
+                    class="h-4 w-4 text-green-600 dark:text-green-400 shrink-0 mt-0.5"
+                  />
+                  <XCircle
+                    v-else-if="review.selectedOptionKey === key && key !== review.correctAnswerKey"
+                    class="h-4 w-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5"
+                  />
+                  <CheckCircle
+                    v-else-if="key === review.correctAnswerKey && (review.isUnattempted || (!review.isCorrect && !review.isSubjective && !review.isOther))"
+                    class="h-4 w-4 text-green-600 dark:text-green-400 shrink-0 mt-0.5"
+                  />
+                  <span
+                    v-else
+                    class="h-4 w-4 shrink-0 mt-0.5 inline-block"
+                    aria-hidden="true"
+                  />
+                  <span class="flex-1 min-w-0 quiz-rich-content">
+                    <span class="font-semibold mr-1.5">{{ key }}.</span>
+                    <!-- eslint-disable-next-line vue/no-v-html -->
+                    <span v-html="renderSafeOption(value)" />
+                  </span>
+                </template>
               </div>
             </div>
 
@@ -409,7 +520,7 @@ const handlePrint = () => {
               <p class="text-xs font-medium text-muted-foreground mb-1.5">
                 Your Response:
               </p>
-              <blockquote class="border-l-4 border-amber-400 bg-amber-50/50 rounded-r-lg px-4 py-3 text-sm text-foreground italic">
+              <blockquote class="border-l-4 border-amber-400 dark:border-amber-500 bg-amber-50/70 dark:bg-amber-950/30 rounded-r-lg px-4 py-3 text-sm text-foreground italic">
                 {{ review.textResponse }}
               </blockquote>
             </div>
@@ -429,20 +540,26 @@ const handlePrint = () => {
             >
               <span class="text-xs font-medium text-muted-foreground mr-1">Quick Grade:</span>
               <Button
+                type="button"
                 size="sm"
                 variant="outline"
-                class="h-7 text-xs gap-1"
-                :class="manualScores[review.questionId] === (store.config.enableNegativeMarking ? -0.25 : 0) ? 'border-red-400 bg-red-50 text-red-700' : ''"
+                class="h-9 sm:h-8 text-xs gap-1"
+                :class="manualScores[review.questionId] === (store.config.enableNegativeMarking ? -0.25 : 0)
+                  ? 'border-red-400 bg-red-50 text-red-700 dark:border-red-600 dark:bg-red-950/50 dark:text-red-300'
+                  : ''"
                 @click="quickGrade(review.questionId, store.config.enableNegativeMarking ? -0.25 : 0)"
               >
                 <XCircle class="h-3.5 w-3.5" />
                 Incorrect
               </Button>
               <Button
+                type="button"
                 size="sm"
                 variant="outline"
-                class="h-7 text-xs gap-1"
-                :class="manualScores[review.questionId] === 1 ? 'border-green-400 bg-green-50 text-green-700' : ''"
+                class="h-9 sm:h-8 text-xs gap-1"
+                :class="manualScores[review.questionId] === 1
+                  ? 'border-green-400 bg-green-50 text-green-700 dark:border-green-600 dark:bg-green-950/50 dark:text-green-300'
+                  : ''"
                 @click="quickGrade(review.questionId, 1)"
               >
                 <CheckCircle class="h-3.5 w-3.5" />
@@ -461,8 +578,9 @@ const handlePrint = () => {
                   step="0.25"
                   :min="store.config.enableNegativeMarking ? -0.25 : 0"
                   max="1"
-                  class="w-20 h-7 text-xs"
-                  :model-value="manualScores[review.questionId] ?? 0"
+                  class="w-20 h-9 sm:h-8 text-xs"
+                  :model-value="manualScores[review.questionId] ?? ''"
+                  placeholder="0"
                   @update:model-value="(val: string | number) => updateManualScore(review.questionId, String(val))"
                 />
               </div>
