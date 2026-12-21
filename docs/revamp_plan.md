@@ -2,7 +2,7 @@
 
 > **Purpose:** Single source of truth and stage-wise implementation tracker for the SEO, UI/UX, Accessibility, CBT Parity, and Product Architecture revamp of CBT Quiz Arena.
 >
-> **Status:** Stage 1 complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Ready for Stage 2.
+> **Status:** Stage 1 & Stage 2 complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Ready for Stage 3.
 
 ---
 
@@ -45,8 +45,15 @@ These rules mirror the **functionality** (not visual styling) of the official GS
   - **Re-download updated HTML** after editing manual subjective grades offline → included in **Stage 3**.
   - **Retake Wrong / Full Quiz from live app** → included in **Stage 3**.
   - **Retake from standalone HTML via redirect to live app with preloaded quiz** → deferred to **Stage 4 (Future Backlog)**.
+- **Negative marking default:**
+  - `Enable Negative Marking (-0.25)` is **enabled (`true`) by default** on Home `Test Configuration`.
+- **Non-technical, subject-agnostic copy:**
+  - Avoid developer jargon like `"PWA"` in user-facing UI/SEO/share cards (use plain language like `"Works Offline"` / `"install as an app from your browser"`).
+  - Frame the app broadly for **any subject and any language** (not limited to Math or Gujarati).
 - **Local Quiz History retention decision:**
-  - Store the last **20 completed attempts** (newest first) in `localStorage` with graceful quota-error pruning, plus per-attempt **Delete** and **Clear All History** (with confirmation). No complex auto-delete-by-days setting.
+  - Store the last **20 non-favorite completed attempts** (newest first) in `localStorage` with graceful quota-error pruning (drops oldest **non-favorite** entries first).
+  - Users can **star/favorite** any attempt (`isFavorite?: boolean`); favorited attempts are **never auto-deleted** unless manually deleted.
+  - Per-attempt **Favorite**, **View Result**, **Retake**, and **Delete** actions, plus **Clear History** (defaults to non-favorites; explicit confirmation before deleting favorites). No complex auto-delete-by-days setting.
 
 ---
 
@@ -185,33 +192,33 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 **Goal:** Make the app immediately clear to non-technical students, keep configuration clean, streamline the universal AI prompt flow, and improve search/share discoverability.
 
 #### 2A. Home Page Onboarding & Collapsible Advanced Settings
-- [ ] Clear plain-language hero value proposition (*"Free, private CBT exam simulator — practice with AI-generated tests, math, Gujarati & visual reasoning"*), avoiding duplicate Header brand + `<h1>` repetition on Home.
-- [ ] Compact **3-step "How It Works"** strip (`1. Ask AI for a quiz` → `2. Paste / Upload / Open Link` → `3. Take Test & Export for AI Feedback`).
-- [ ] Auto-scroll or highlight `Test Configuration` / `Start Test` after loading a quiz (so desktop users immediately see `Start Test` without hunting below the fold).
-- [ ] Add collapsible **`▸ Advanced Settings`** section inside `Test Configuration` (default collapsed, shows subtle badge when any value differs from default):
+- [x] Clear plain-language hero value proposition (*any subject, any language, math equations, visual diagrams, no login*), avoiding duplicate Header brand + `<h1>` repetition on Home.
+- [x] Compact **3-step "How It Works"** strip (`1. Generate with AI` → `2. Import & Practice` → `3. Review & Improve`).
+- [x] Auto-scroll and highlight `Test Configuration` / `Start Test` after loading a quiz (file, link, or demo).
+- [x] Add collapsible **`▸ Advanced Settings`** section inside `Test Configuration` (default collapsed, shows `"N customized"` badge when any value differs from default):
   - `Allow custom "Other" answer on MCQs` *(default: ON)*
   - `Enable Keyboard Shortcuts` *(default: OFF)*
   - `Shuffle Questions` *(default: OFF)*
-  - `Shuffle Options` *(default: OFF)*
-- [ ] Keep **Load Demo Quiz** & **Download Demo JSON** prominent and clearly separated from the 3 import tabs.
-- [ ] Improve empty-state hints on `Paste JSON` (include `title`, `explanation`, `topic`, SVG, subjective examples in placeholder) and `From Link` (brief note that shareable link appears once a valid URL is entered).
-- [ ] Auto-convert GitHub `blob/` URLs (`github.com/.../blob/...`) to `raw.githubusercontent.com/...` in `src/components/home/LinkQuizInput.vue`.
-- [ ] Compact FAQ section on Home (helps first-time users **and** adds crawlable SEO content).
+  - `Shuffle Options` *(default: OFF — remaps `answer` key accurately)*
+- [x] Keep **Load Demo Quiz** & **Download Demo JSON** prominent and clearly separated from the 3 import tabs.
+- [x] Improve empty-state hints on `Paste JSON` (includes `title`, `topic`, `explanation`, SVG, subjective examples in placeholder) and `From Link` (brief note that shareable link appears once a valid URL is entered).
+- [x] Auto-convert GitHub `blob/` URLs (`github.com/.../blob/...`) to `raw.githubusercontent.com/...` in `src/composables/useRemoteQuiz.ts` & `src/components/home/LinkQuizInput.vue`.
+- [x] Compact FAQ section (`<details>`/`<summary>`) on Home (matches JSON-LD `FAQPage`).
 
 #### 2B. Universal AI Output-Format Prompt Card (Unrestricted)
-- [ ] Keep **one universal Output Format Prompt** (no language dropdowns or feature checkboxes) designed to be appended right after whatever the user asks the AI (any topic, any language, any count, any difficulty).
-- [ ] Update the prompt to mention optional `explanation` and `topic` fields while keeping `title`, `duration`, `questions` (`id`, `question`, `options`, `answer`), LaTeX, Markdown, and inline `<svg>` concise and clear.
-- [ ] Add a crisp 3-step usage note right above the prompt box + quick-open links (`ChatGPT`, `Gemini`, `Claude`) + slim sticky/header `Copy Prompt` bar with `max-h-[260px]` scroll container.
+- [x] Keep **one universal Output Format Prompt** (no language dropdowns or feature checkboxes) designed to be appended right after whatever the user asks the AI (any topic, any language, any count, any difficulty).
+- [x] Update the prompt to mention optional `explanation` and `topic` fields while keeping `title`, `duration`, `questions` (`id`, `question`, `options`, `answer`), LaTeX, Markdown, and inline `<svg>` concise and clear.
+- [x] Add a crisp 3-step usage note right above the prompt box + quick-open links (`ChatGPT`, `Gemini`, `Claude`) + slim `Copy Prompt` bar with `max-h-[480px]` scroll container.
 
 #### 2C. SEO, Metadata & PWA
-- [ ] Add `canonical`, `og:url`, `og:image` (1200×630 card), `twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`, and `apple-touch-icon` to `index.html`.
-- [ ] Add JSON-LD structured data (`WebApplication` + `FAQPage`) to `index.html`.
-- [ ] Add static `<noscript>` summary / lightweight crawlable content inside `index.html`.
-- [ ] Add dynamic `document.title` updates per route in `src/router/index.ts`.
-- [ ] Add `public/robots.txt` and `public/sitemap.xml`.
-- [ ] Add Web App Manifest (`manifest.webmanifest`) + service worker (`vite-plugin-pwa` — approved) for true installable offline use.
-- [ ] Evaluate GitHub Pages SPA history fallback (`404.html`) vs keeping hash URLs (preserve `?test=` compatibility in either case).
-- [ ] Update `README.md` to document all current and revamped features.
+- [x] Add `canonical`, `og:url`, `og:image` (1200×630 `public/og-image.jpg`, 108 KB — *Works Offline*, *Any Subject & Language*, *AI Feedback Loop*), `twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`, and `apple-touch-icon` (`180×180`) to `index.html`.
+- [x] Add JSON-LD structured data (`WebApplication` + `FAQPage`) to `index.html` (validated via `JSON.parse`).
+- [x] Add static `<noscript>` summary / lightweight crawlable content inside `index.html`.
+- [x] Add dynamic `document.title` updates per route in `src/router/index.ts`.
+- [x] Add `public/robots.txt` and `public/sitemap.xml`.
+- [x] Add Web App Manifest (`manifest.webmanifest`) + service worker (`vite-plugin-pwa`, precaching 37 entries including `result-template.html`).
+- [x] Evaluated GitHub Pages routing: retained `createWebHashHistory()` to guarantee zero subpath 404s and preserve backward compatibility with `?test=` share links.
+- [x] Update `README.md` to document all current and revamped features.
 
 ---
 
@@ -284,3 +291,5 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 | 2026-12-21 | Completed live Chrome audit (desktop 1280×800 + mobile 375×812, dark/light modes) and merged all newly discovered bugs into Stage 1, Stage 2, and Section 4. |
 | 2026-12-21 | Updated plan with confirmed decisions: approved `@tailwindcss/typography` + cleanup of unused deps; added `Previous` button on right side next to `Save & Next`; added auto-shown `Instructions` modal (with timer waiting until initial dismissal + header re-open); kept `allowOtherOption` default `true`; dropped per-question/custom `marks`/`negativeMarks` from schema; made keyboard shortcuts optional (default OFF); grouped optional settings under collapsible `Advanced Settings`; simplified AI prompt to one universal output-format prompt (no language/feature selectors); deferred standalone HTML redirect-retake to Stage 4; set local history cap to last 20 attempts with delete/clear. |
 | 2026-12-21 | Completed **Stage 1** (1A–1D): installed `@tailwindcss/typography`, removed `@lucide/vue` & `radix-vue`, resized favicon to 38 KB real PNG & removed unused template assets, implemented single `Mark for Review & Next` + `Previous` + GSSSB Action Bar alignment + auto-shown English `InstructionsDialog` (timer waits on initial open) + wall-clock `endsAt` timer + silent `timeSpentSec` tracking + font-size toggle + optional keyboard shortcuts + deep per-question validator + dark-mode/mobile/a11y fixes + `Exit to Home` confirmation. Verified live on Chrome (Desktop + Mobile, Light + Dark) and fixed 4 minor follow-up polish items (`Paste JSON` tab padding, mobile `SheetContent` focus target, `(i)` hover+click race, `Mark` wording on last question). |
+| 2026-12-21 | Completed **Stage 2** (2A–2C): redesigned Home hero + 3-step How It Works + FAQ `<details>` accordion; added auto-scroll/highlight to `Test Configuration`, collapsible `Advanced Settings` (Other ON, Shortcuts OFF, Shuffle Questions/Options OFF with Fisher-Yates & answer-key remap), GitHub `blob/` → `raw` auto-convert in `useRemoteQuiz`/`LinkQuizInput`, enriched `Paste JSON` placeholder, universal unrestricted AI Output Format Prompt with quick-open links (`ChatGPT`, `Gemini`, `Claude`), full SEO metadata (`canonical`, `og:image` 1200×630 JPG, `twitter:*`, JSON-LD `WebApplication` + `FAQPage`, `<noscript>`, `robots.txt`, `sitemap.xml`, dynamic route titles), `vite-plugin-pwa` (37 precached assets incl. `result-template.html`), and refreshed `README.md`. Verified live on Chrome with 0 console errors, 0 warnings, 59/59 200 OK requests, and 0 overflow on Desktop & Mobile. |
+| 2026-12-21 | Stage 2 follow-up polish: enabled **Negative Marking (-0.25) by default**, raised Universal Format Template scroll height to `max-h-[480px]`, removed `"PWA"` jargon across user-facing copy/SEO/OG image, broadened `og-image.jpg` (`Works Offline`, `Any Subject & Language`, `AI Feedback Loop`) and metadata beyond Math & Gujarati, and updated sharing FAQ (share `.json` file / paste text first; JSONBin/npoint/GitHub for links). |

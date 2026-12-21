@@ -110,15 +110,25 @@ onUnmounted(() => {
     <Textarea
       id="quiz-json-textarea"
       v-model="rawJson"
-      class="min-h-[200px] font-mono text-xs leading-relaxed"
+      class="min-h-[210px] font-mono text-xs leading-relaxed"
       placeholder="{
-  &quot;duration&quot;: 60,
+  &quot;title&quot;: &quot;Sample Quiz&quot;,
+  &quot;duration&quot;: 30,
   &quot;questions&quot;: [
     {
       &quot;id&quot;: 1,
+      &quot;topic&quot;: &quot;Algebra&quot;,
       &quot;question&quot;: &quot;What is $2+2$?&quot;,
       &quot;options&quot;: { &quot;A&quot;: &quot;3&quot;, &quot;B&quot;: &quot;4&quot;, &quot;C&quot;: &quot;5&quot;, &quot;D&quot;: &quot;6&quot; },
-      &quot;answer&quot;: &quot;B&quot;
+      &quot;answer&quot;: &quot;B&quot;,
+      &quot;explanation&quot;: &quot;2 plus 2 equals 4.&quot;
+    },
+    {
+      &quot;id&quot;: 2,
+      &quot;topic&quot;: &quot;Writing&quot;,
+      &quot;question&quot;: &quot;Explain the **water cycle** (use {} for subjective or inline <svg> for diagrams).&quot;,
+      &quot;options&quot;: {},
+      &quot;answer&quot;: &quot;&quot;
     }
   ]
 }"

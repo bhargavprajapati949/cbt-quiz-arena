@@ -2,17 +2,108 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="./favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="CBT Quiz Arena — A browser-based Computer Based Test simulator. Upload a quiz JSON, attempt under timed conditions, and review results instantly. Supports MCQ, subjective, math equations, and Gujarati language." />
+    <title>CBT Quiz Arena — Free Online CBT Exam Simulator</title>
+    <meta name="description" content="Free, privacy-first browser Computer Based Test (CBT) simulator for any subject and any language. Practice with AI-generated quizzes, timed exams, math equations, visual diagrams, and AI feedback exports." />
     <meta name="theme-color" content="#4F46E5" />
-    <meta property="og:title" content="CBT Quiz Arena" />
-    <meta property="og:description" content="A free, offline-capable CBT simulator. Upload your quiz JSON and practice like a real exam." />
+
+    <!-- Icons & Canonical -->
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="canonical" href="https://bhargavprajapati949.github.io/cbt-quiz-arena/" />
+
+    <!-- Open Graph -->
+    <meta property="og:title" content="CBT Quiz Arena — Free Online CBT Exam Simulator" />
+    <meta property="og:description" content="Turn any AI-generated quiz into a timed CBT mock test for any subject or language, with math, visual diagrams, offline support, and AI feedback exports." />
     <meta property="og:type" content="website" />
-    <title>CBT Quiz Arena</title>
+    <meta property="og:url" content="https://bhargavprajapati949.github.io/cbt-quiz-arena/" />
+    <meta property="og:image" content="https://bhargavprajapati949.github.io/cbt-quiz-arena/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="CBT Quiz Arena — Free Online CBT Exam Simulator" />
+    <meta name="twitter:description" content="Free, private, offline-ready CBT mock test simulator for any subject or language — with math, visual diagrams, and AI feedback exports." />
+    <meta name="twitter:image" content="https://bhargavprajapati949.github.io/cbt-quiz-arena/og-image.jpg" />
+
+    <!-- Structured Data: WebApplication + FAQPage -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "CBT Quiz Arena",
+            "url": "https://bhargavprajapati949.github.io/cbt-quiz-arena/",
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "Any (Web Browser)",
+            "description": "Free, client-side Computer Based Test (CBT) simulator for any subject and any language, supporting AI-generated quizzes, GSSSB/GPSSB-style exam controls, math equations, inline diagrams, and offline interactive result exports.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Do I need an account or server to use CBT Quiz Arena?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Everything runs 100% locally in your browser with zero sign-up. Your quiz data, answers, and scores never leave your device."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I create a quiz with ChatGPT, Gemini, or Claude?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Ask the AI for any topic, language, question count, or difficulty, then append the CBT Quiz Arena output format prompt. Paste the returned JSON into the Paste JSON tab."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I include math equations, different languages, or diagrams?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Questions and options support any language (English, Gujarati, Hindi, and more), Markdown, math equations ($...$ and $$...$$), and inline diagrams for Venn diagrams, geometry, and visual reasoning."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I share a quiz with friends or students?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The easiest way is to send them the .json file or copy-paste the quiz text so they can use Upload File or Paste JSON to start right away. If you prefer a direct clickable link, upload the JSON to a simple hosting site like JSONBin or npoint (or GitHub) and paste that URL in the From Link tab to get a shareable test link."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I use this offline or review results later?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. You can install CBT Quiz Arena on your phone or computer straight from your browser to practice offline, and export results as an interactive offline HTML file, a print-ready PDF, or a text summary for AI feedback."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="app"></div>
+    <noscript>
+      <main style="max-width: 720px; margin: 2rem auto; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.6;">
+        <h1>CBT Quiz Arena — Free Online CBT Exam Simulator</h1>
+        <p>Practice like a real Computer Based Test right in your browser — 100% free, private, and offline-ready. Upload a JSON quiz file, paste a public link, or paste AI-generated JSON from ChatGPT, Gemini, or Claude.</p>
+        <p>Supports MCQs, subjective questions, KaTeX math equations, Gujarati &amp; multilingual text, inline SVG visual reasoning diagrams, GSSSB/GPSSB exam controls, interactive HTML exports, PDF printing, and Markdown summaries for AI feedback.</p>
+        <p><strong>JavaScript is required</strong> to run interactive tests.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

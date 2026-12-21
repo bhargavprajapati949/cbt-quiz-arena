@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { normalizeQuizUrl } from '@/composables/useRemoteQuiz'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { AlertTriangle, Check, Copy, Link, Loader2, X } from 'lucide-vue-next'
+import { AlertTriangle, Check, Copy, Link, Loader2, X, Info } from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
   url: string
@@ -21,8 +22,10 @@ const emit = defineEmits<{
 }>()
 
 const shareCopied = ref<boolean>(false)
+const copyError = ref<string>('')
 
-const trimmedUrl = computed(() => props.url.trim())
+const urlMeta = computed(() => normalizeQuizUrl(props.url))
+const trimmedUrl = computed(() => urlMeta.value.normalized)
 const isValidHttpUrl = computed(() => /^https?:\/\/\S+$/i.test(trimmedUrl.value))
 
 const shareableUrl = computed(() => {
@@ -37,6 +40,7 @@ const handleLoad = () => {
 
 const copyShareLink = async () => {
   if (!shareableUrl.value) return
+  copyError.value = ''
   try {
     await navigator.clipboard.writeText(shareableUrl.value)
     shareCopied.value = true
@@ -44,7 +48,7 @@ const copyShareLink = async () => {
       shareCopied.value = false
     }, 2000)
   } catch {
-    // Fallback ignored silently if clipboard is blocked
+    copyError.value = 'Clipboard unavailable. Please select and copy the link manually.'
   }
 }
 </script>
@@ -63,14 +67,14 @@ const copyShareLink = async () => {
           id="quiz-link-input"
           :model-value="url"
           type="url"
-          placeholder="https://example.com/quiz.json"
+          placeholder="https://raw.githubusercontent.com/.../quiz.json"
           :disabled="isLoading"
           @update:model-value="(val: string | number) => emit('update:url', String(val))"
           @keydown.enter.prevent="handleLoad"
         />
         <Button
           type="button"
-          class="shrink-0 gap-1.5"
+          class="shrink-0 min-h-[40px] gap-1.5 disabled:opacity-60"
           :disabled="!trimmedUrl || isLoading"
           @click="handleLoad"
         >
@@ -85,6 +89,22 @@ const copyShareLink = async () => {
           {{ isLoading ? 'Loading...' : 'Load Quiz' }}
         </Button>
       </div>
+
+      <p
+        v-if="!trimmedUrl"
+        class="mt-2 text-xs text-muted-foreground flex items-center gap-1.5"
+      >
+        <Info class="h-3.5 w-3.5 shrink-0" />
+        <span>Paste any public JSON link (or a GitHub file URL) to load it and generate a shareable direct test link.</span>
+      </p>
+
+      <p
+        v-else-if="urlMeta.wasConverted"
+        class="mt-2 text-xs text-blue-700 dark:text-blue-300 flex items-start gap-1.5"
+      >
+        <Info class="h-3.5 w-3.5 shrink-0 mt-0.5" />
+        <span>GitHub page link detected — automatically converted to Raw JSON URL for loading &amp; sharing.</span>
+      </p>
     </div>
 
     <!-- Shareable link generator for non-technical users -->
@@ -100,12 +120,12 @@ const copyShareLink = async () => {
           type="button"
           variant="outline"
           size="sm"
-          class="h-7 text-xs gap-1.5"
+          class="h-8 text-xs gap-1.5"
           @click="copyShareLink"
         >
           <Check
             v-if="shareCopied"
-            class="h-3.5 w-3.5 text-green-600"
+            class="h-3.5 w-3.5 text-green-600 dark:text-green-400"
           />
           <Copy
             v-else
@@ -116,6 +136,12 @@ const copyShareLink = async () => {
       </div>
       <p class="text-xs font-mono text-foreground/80 break-all bg-background rounded border px-2.5 py-1.5">
         {{ shareableUrl }}
+      </p>
+      <p
+        v-if="copyError"
+        class="text-xs text-amber-700 dark:text-amber-300"
+      >
+        {{ copyError }}
       </p>
     </div>
 

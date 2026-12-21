@@ -1,6 +1,39 @@
 import { computed } from 'vue';
 import { useTestSessionStore } from '../stores/testSession';
-import { QuestionStatus, type QuizConfig, type AttemptRecord, type SessionConfig } from '../types';
+import { QuestionStatus, type QuizConfig, type AttemptRecord, type SessionConfig, type RawQuestion } from '../types';
+
+const shuffleArray = <T>(items: T[]): T[] => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
+const shuffleQuestionOptions = (q: RawQuestion): RawQuestion => {
+  const entries = Object.entries(q.options);
+  if (entries.length <= 1) return { ...q, options: { ...q.options } };
+
+  const keys = entries.map(([k]) => k);
+  const shuffledEntries = shuffleArray(entries);
+  const newOptions: Record<string, string> = {};
+  let newAnswer = q.answer;
+
+  shuffledEntries.forEach(([origKey, value], idx) => {
+    const targetKey = keys[idx];
+    newOptions[targetKey] = value;
+    if (origKey === q.answer) {
+      newAnswer = targetKey;
+    }
+  });
+
+  return {
+    ...q,
+    options: newOptions,
+    answer: newAnswer,
+  };
+};
 
 // Module-level state so all composable consumers share the same active question clock.
 let questionStartedAt: number | null = null;
@@ -161,10 +194,17 @@ export function useCbtEngine() {
       shuffleQuestions: extraConfig?.shuffleQuestions ?? false,
       shuffleOptions: extraConfig?.shuffleOptions ?? false,
     };
-    store.questions = config.questions;
+    const shouldShuffleQuestions = extraConfig?.shuffleQuestions ?? false;
+    const shouldShuffleOptions = extraConfig?.shuffleOptions ?? false;
+
+    const preparedQuestions = (
+      shouldShuffleQuestions ? shuffleArray(config.questions) : [...config.questions]
+    ).map((q) => (shouldShuffleOptions ? shuffleQuestionOptions(q) : { ...q, options: { ...q.options } }));
+
+    store.questions = preparedQuestions;
 
     const newAttempts: Record<string | number, AttemptRecord> = {};
-    config.questions.forEach((q, index) => {
+    preparedQuestions.forEach((q, index) => {
       newAttempts[q.id] = {
         questionId: q.id,
         selectedOption: null,

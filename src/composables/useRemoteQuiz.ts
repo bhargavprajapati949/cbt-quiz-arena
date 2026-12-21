@@ -2,12 +2,29 @@ import { ref } from 'vue'
 import type { QuizConfig } from '@/types'
 import { validateQuizSchema } from '@/lib/quizValidator'
 
+/**
+ * Converts standard GitHub blob page URLs into raw.githubusercontent.com URLs
+ * so non-technical users pasting a GitHub file link get direct JSON automatically.
+ */
+export function normalizeQuizUrl(url: string): { normalized: string; wasConverted: boolean } {
+  const trimmed = url.trim()
+  const blobMatch = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/i.exec(trimmed)
+  if (blobMatch) {
+    const [, owner, repo, refName, filePath] = blobMatch
+    return {
+      normalized: `https://raw.githubusercontent.com/${owner}/${repo}/${refName}/${filePath}`,
+      wasConverted: true,
+    }
+  }
+  return { normalized: trimmed, wasConverted: false }
+}
+
 export function useRemoteQuiz() {
   const isLoading = ref<boolean>(false)
   const fetchError = ref<string>('')
 
   const loadFromUrl = async (url: string): Promise<QuizConfig | null> => {
-    const trimmedUrl = url.trim()
+    const { normalized: trimmedUrl } = normalizeQuizUrl(url)
     isLoading.value = true
     fetchError.value = ''
 

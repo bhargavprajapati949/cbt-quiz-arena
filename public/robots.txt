@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://bhargavprajapati949.github.io/cbt-quiz-arena/sitemap.xml

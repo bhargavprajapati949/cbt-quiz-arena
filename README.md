@@ -1,230 +1,105 @@
 # 📝 CBT Quiz Arena
 
-A **Computer Based Test (CBT) simulator** that runs entirely in your browser — no servers, no sign-ups, no internet required after the first load. Upload a quiz file, take the test under timed conditions, and review your results instantly.
-
-Built to match the style of Gujarat Government exam portals (GSSSB, GPSSB, etc.), this tool is perfect for self-study, mock tests, and classroom practice.
+A **free, privacy-first, offline-ready Computer Based Test (CBT) simulator** that runs 100% in your browser — no backend, no accounts, no tracking. Create quizzes with any AI assistant, take timed mock exams modeled after GSSSB/GPSSB portals, review results interactively, and export AI-ready feedback summaries.
 
 ---
 
 ## 🌐 Live Demo
 
-You don't need to install anything to try it! The app is hosted live on GitHub Pages:
-**👉 [Play CBT Quiz Arena](https://bhargavprajapati949.github.io/cbt-quiz-arena)**
+**👉 [Launch CBT Quiz Arena](https://bhargavprajapati949.github.io/cbt-quiz-arena/)**
+
+Install it directly from Chrome, Edge, or Safari to practice offline anytime.
 
 ---
 
 ## ✨ Features
 
-### 🏠 Home Screen
-- **Upload a Quiz** — Drag-and-drop or browse to load a `.json` quiz file.
-- **Set Duration** — The timer auto-fills from your JSON file, but you can change it to any number of minutes.
-- **Negative Marking** — Toggle this ON if you want `-0.25` penalty for wrong MCQ answers.
-- **AI Prompt Generator** — Copy a ready-made prompt to generate quiz JSON files using ChatGPT, Gemini, or any AI assistant.
+### 🏠 Home Screen & Onboarding
+- **3 Flexible Quiz Import Methods:**
+  - **Upload File** — Drag-and-drop or browse for a `.json` quiz file.
+  - **From Link** — Paste any public JSON URL (e.g., from JSONBin, npoint, or GitHub) and copy a shareable direct `#/?test=...` link. GitHub file links are automatically converted to raw URLs.
+  - **Paste JSON** — Paste AI-generated quiz JSON directly with live syntax + per-question schema validation.
+- **One-Click Demo Quiz & Sample Download** — Try the included 15-question demo quiz immediately or download `demo-quiz.json` as a format reference.
+- **Test Configuration & Collapsible Advanced Settings:**
+  - Optional **Test Name** (shown on Test, Result, PDF, HTML, and `.md` exports), **Duration**, and **Negative Marking (`-0.25`)**.
+  - **Advanced Settings** (collapsed by default): Toggle custom `"Other"` option (`ON`), optional **Keyboard Shortcuts** (`OFF` to match real CBT exams), **Shuffle Questions** (`OFF`), and **Shuffle Options** (`OFF`).
+- **Universal AI Output Format Prompt** — Copy one unrestricted format prompt to append after any AI request (any topic, language, count, or difficulty), with quick links to ChatGPT, Gemini, and Claude.
 
-### 📋 Test Interface
-- **Realistic CBT Layout** — Question panel on the left, navigation palette on the right (or in a drawer on mobile).
-- **Question Types Supported:**
-  - ✅ Multiple Choice (2, 4, or any number of options)
-  - ✅ Subjective / Written (text area for long answers)
-  - ✅ "Other" option (always appended to MCQs for custom answers)
-- **Rich Content** — Questions can include **bold text**, *italics*, math equations ($x^2 + y^2 = z^2$), and Gujarati language (ગુજરાતી).
-- **Action Buttons:**
-  - **Save & Next** — Saves your answer and moves forward.
-  - **Save & Mark for Review** — Saves your answer, flags it for review, and moves forward.
-  - **Mark for Review & Next** — Flags the question (does NOT save your answer) and moves forward.
-  - **Clear Response** — Removes your selected answer.
-- **Navigation Palette** — Color-coded question grid:
-  - ⬜ White — Not yet visited
-  - 🟥 Red — Visited but not answered
-  - 🟩 Green — Answered
-  - 🟪 Purple — Marked for review (no answer saved)
-  - 🟪🟢 Purple with green dot — Answered AND marked for review
-- **Countdown Timer** — Visible at all times. Auto-submits when time runs out.
+### 📋 CBT Test Interface (GSSSB / GPSSB Functional Parity)
+- **Auto-Shown Test Instructions Modal** — Displays dynamic duration, 5-state palette symbol table, answering/review rules, and negative marking before the timer starts. Re-openable anytime from the header.
+- **Official Action Bar Alignment:**
+  - Left: **Mark for Review & Next** (saves answer as *Answered & Marked — evaluated* if selected, otherwise flags unanswered) and **Clear Response**.
+  - Right: **Previous** and **Save & Next** (**Save & Preview Submit** on the final question).
+- **Strict Palette Navigation** — Jumping via palette or `Previous` without saving discards unsaved selections, matching real portal rules.
+- **Rich Content Support:**
+  - Multiple Choice (2, 4, or N options), Subjective (`options: {}`), and optional `"Other"` custom response.
+  - **Markdown**, **KaTeX math** (`$...$` and `$$...$$`), **Gujarati & full UTF-8**, and **inline `<svg>` diagrams** (Venn diagrams, geometry, mirror/paper folding) with a crisp light canvas in Dark Mode and automatic 2×2 option grids.
+- **Reading Comfort & Reliability:**
+  - **Font Size toggle (`A-` / `A` / `A+`)** and **Dark Mode** persisted locally.
+  - **Wall-clock countdown timer** (`endsAt` timestamp) that never drifts when tabs sleep or switch.
+  - **Silent per-question time tracking** (`timeSpentSec`) stored for Result/AI review.
+  - **Crash Recovery** — Resumes in-progress tests automatically via `localStorage`.
 
-### 📊 Result Page
-- **Score Summary** — Total score, correct, incorrect, unattempted, and pending grading counts at a glance.
-- **Question-wise Review** — Every question is shown with all options:
-  - ✅ Your correct answer → Green background with check icon
-  - ❌ Your wrong answer → Red background with cross icon, correct answer shown with dashed green outline
-  - ⬜ Unattempted → "Unattempted" badge, correct answer shown with dashed green outline
-  - 📝 Subjective / Other → Your written response displayed in a styled text panel
-- **Quick Grading (for Subjective & "Other"):**
-  - One-click **❌ Incorrect** button (assigns 0 or -0.25)
-  - One-click **✅ Correct** button (assigns 1.0 mark)
-  - **Partial** marks input (e.g., 0.5) — updates the total score instantly
-- **Download PDF** — Print-optimized result page, one click to save as PDF.
-- **Exit to Home** — Clears your session and starts fresh.
-
-### 💾 Session Recovery
-- Your test progress is **automatically saved** in the browser.
-- If you close the tab or your browser crashes, just reopen the app.
-- A popup will ask: **Resume your test** or **Discard and start new**.
-- Resuming restores your exact answers, question position, and remaining time — no need to re-upload the quiz file.
+### 📊 Result Review & AI Feedback Loop
+- **Score Summary & Multi-Select Outcome Filters** — Correct, Incorrect, Unattempted, and Subjective filters (with `Pending Grading` counter updating live as you Quick Grade subjective answers).
+- **Grouped `Export Result` Menu:**
+  - **Download PDF** — Print-optimized result report (`<name>_test_result_YYYY-MM-DD_HH-MM.pdf`).
+  - **Download HTML** — Self-contained **interactive offline HTML file** built with `vite-plugin-singlefile` (works offline via `file://`, preserving filters, Quick Grade, KaTeX, SVGs, and dark mode).
+  - **Download text summary (`.md`)** — Structured Markdown report with AI tutor instructions, accuracy, time spent, and marked-for-review signals for generating your next targeted quiz.
+  - **Copy for AI** — Copies the Markdown summary straight to your clipboard.
+- **Exit Confirmation** — Prevents accidentally clearing your completed result session.
 
 ---
 
-## 🚀 Getting Started
-
-### 1. Run the App
-
-```bash
-# Install dependencies (first time only)
-npm install
-
-# Start the app
-npm run dev
-```
-
-Open the URL shown in your terminal (usually `http://localhost:5173`).
-
-### 2. Load a Quiz
-
-Use the included **demo quiz file** to try it out:
-
-1. Open the app in your browser.
-2. Click the upload area (or drag-and-drop) and select [`quiz.json`](quiz.json) from the project root.
-3. Adjust the timer duration if needed.
-4. Optionally enable negative marking.
-5. Click **Start Test**.
-
----
-
-## 📄 Quiz File Format
-
-Your quiz file must be a `.json` file with this structure:
+## 📄 Quiz JSON Schema
 
 ```json
 {
-  "duration": 60,
+  "title": "Geometry Basics",
+  "duration": 30,
   "questions": [
     {
       "id": 1,
-      "question": "Your question text here",
+      "topic": "Right Triangles",
+      "question": "Find the value of $x$ in the triangle below:\n\n<svg viewBox='0 0 180 110' width='180' height='110'><polygon points='35,85 145,85 35,20' fill='none' stroke='#1e293b' stroke-width='2'/><text x='75' y='102' font-size='12' fill='#1e293b'>4 cm</text><text x='4' y='56' font-size='12' fill='#1e293b'>3 cm</text><text x='95' y='48' font-size='12' fill='#2563eb'>x</text></svg>",
       "options": {
-        "A": "First option",
-        "B": "Second option",
-        "C": "Third option",
-        "D": "Fourth option"
+        "A": "5 cm",
+        "B": "6 cm",
+        "C": "7 cm",
+        "D": "12 cm"
       },
-      "answer": "B"
+      "answer": "A",
+      "explanation": "By Pythagoras theorem, $x = \\sqrt{3^2 + 4^2} = 5$ cm."
     }
   ]
 }
 ```
 
-### Field Reference
-
 | Field | Required | Description |
 |-------|----------|-------------|
-| `duration` | Yes | Test duration in **minutes** (e.g., `60` for 1 hour) |
-| `questions` | Yes | Array of question objects |
-| `questions[].id` | Yes | Unique identifier (number or text) |
-| `questions[].question` | Yes | The question text. Supports **Markdown**, **KaTeX math** (`$...$` for inline, `$$...$$` for display), and **Gujarati/Unicode** |
-| `questions[].options` | Yes | An object with option keys and values. Use `{}` (empty) for subjective questions |
-| `questions[].answer` | Yes | The correct option key (e.g., `"B"`). Use `""` (empty string) for subjective questions |
-
-### Question Types
-
-#### Multiple Choice (4 options)
-```json
-{
-  "id": 1,
-  "question": "What is 2 + 2?",
-  "options": {
-    "A": "3",
-    "B": "4",
-    "C": "5",
-    "D": "6"
-  },
-  "answer": "B"
-}
-```
-
-#### Multiple Choice (2 options)
-```json
-{
-  "id": 2,
-  "question": "Is the Earth round?",
-  "options": {
-    "A": "Yes",
-    "B": "No"
-  },
-  "answer": "A"
-}
-```
-
-#### Subjective / Written Answer
-```json
-{
-  "id": 3,
-  "question": "Explain photosynthesis in your own words.",
-  "options": {},
-  "answer": ""
-}
-```
-
-#### Math Equations (using KaTeX)
-```json
-{
-  "id": 4,
-  "question": "Solve for $x$: $$2x + 4 = 10$$",
-  "options": {
-    "A": "$x = 2$",
-    "B": "$x = 3$",
-    "C": "$x = 4$",
-    "D": "$x = 5$"
-  },
-  "answer": "B"
-}
-```
-- Use `$...$` for inline math (e.g., `$x^2$`)
-- Use `$$...$$` for display/block math (e.g., `$$\frac{a}{b}$$`)
-
-#### Gujarati Language
-```json
-{
-  "id": 5,
-  "question": "ગુજરાતનું પાટનગર કયું છે?",
-  "options": {
-    "A": "અમદાવાદ",
-    "B": "ગાંધીનગર"
-  },
-  "answer": "B"
-}
-```
+| `title` | No | Short test name or subject (used in headers and export filenames) |
+| `duration` | Yes | Duration in **minutes** |
+| `questions[].id` | Yes | Unique identifier (number or string) |
+| `questions[].topic` | No | Optional topic tag for breakdowns and AI feedback |
+| `questions[].question` | Yes | Question text (Markdown, KaTeX, Gujarati/UTF-8, inline `<svg>`) |
+| `questions[].options` | Yes | Option map (`{ "A": "..." }`) or `{}` for subjective questions |
+| `questions[].answer` | Yes | Matching option key (e.g. `"A"`) or `""` for subjective |
+| `questions[].explanation` | No | Optional explanation of the correct answer |
 
 ---
 
-## 🤖 Generate Questions Using AI
+## 🚀 Local Development
 
-You don't have to write the JSON by hand! Use any AI assistant (ChatGPT, Gemini, Claude, etc.) with a prompt like this:
-
-> Generate a JSON quiz file with 20 questions about Indian History for a competitive exam. The JSON should have a `"duration"` field set to 30 (minutes) and a `"questions"` array. Each question object must have: `"id"` (unique number), `"question"` (the question text — you can use Markdown and KaTeX for math), `"options"` (object with keys like "A", "B", "C", "D" and their text values; use `{}` for subjective questions), and `"answer"` (the correct option key like "B", or `""` for subjective). Include 2 subjective questions at the end.
-
-The app also has a built-in **AI Prompt Generator** on the home screen — just click "Copy Prompt" and paste it into your favorite AI tool.
-
----
-
-## 📂 Demo Quiz File
-
-A ready-to-use quiz file is included at [`quiz.json`](quiz.json) in the project root. It contains **15 questions** covering:
-
-- 🌍 General Knowledge (English)
-- 📐 Mathematics with KaTeX equations
-- 🇮🇳 Gujarati language questions (ગુજરાતી)
-- ✍️ Subjective / written answer questions
-- 🔢 Questions with 2 and 4 options
-
-Load this file to explore all the features of the simulator.
+```bash
+npm install
+npm run dev       # Builds standalone result template + starts Vite dev server
+npm run type-check
+npm run lint
+npm run build     # Builds standalone HTML template, type-checks, and builds dist/ + PWA
+```
 
 ---
 
 ## 🔒 Privacy
 
-Everything runs **100% in your browser**. Your quiz data, answers, and scores never leave your device. No data is sent to any server.
-
----
-
-## 📜 License
-
-This project is open source.
+Everything runs **100% client-side in your browser**. Quiz files, answers, timers, and results are never uploaded to any server.

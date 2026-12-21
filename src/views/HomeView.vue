@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useCbtEngine } from '@/composables/useCbtEngine'
-import { useRemoteQuiz } from '@/composables/useRemoteQuiz'
+import { useRemoteQuiz, normalizeQuizUrl } from '@/composables/useRemoteQuiz'
 import type { QuizConfig } from '@/types'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -23,10 +23,57 @@ import {
   type LoadedQuizPayload,
   type QuizInputMethodId,
 } from '@/components/home/quizInputMethods'
-import { Play, Trash2, AlertTriangle, Clock, Copy, Check, X, FileInput, Sparkles, Loader2, Download } from 'lucide-vue-next'
+import {
+  Play,
+  Trash2,
+  AlertTriangle,
+  Clock,
+  Copy,
+  Check,
+  X,
+  FileInput,
+  Sparkles,
+  Loader2,
+  Download,
+  ChevronDown,
+  ExternalLink,
+  SlidersHorizontal,
+  BookOpen,
+  BarChart3,
+  MessageSquare,
+} from 'lucide-vue-next'
 
 const DEMO_QUIZ_URL =
   'https://raw.githubusercontent.com/bhargavprajapati949/cbt-quiz-arena/refs/heads/main/quiz.json'
+
+const AI_QUICK_LINKS = [
+  { label: 'ChatGPT', href: 'https://chatgpt.com' },
+  { label: 'Gemini', href: 'https://gemini.google.com' },
+  { label: 'Claude', href: 'https://claude.ai' },
+]
+
+const FAQ_ITEMS = [
+  {
+    q: 'Do I need an account or server to use CBT Quiz Arena?',
+    a: 'No. Everything runs 100% locally in your browser with zero sign-up. Your quiz data, answers, and scores never leave your device.',
+  },
+  {
+    q: 'How do I create a quiz with ChatGPT, Gemini, or Claude?',
+    a: 'Ask the AI for any topic, language, question count, or difficulty, then append our universal format prompt below your message. Paste the returned JSON into the "Paste JSON" tab.',
+  },
+  {
+    q: 'Can I include math equations, different languages, or diagrams?',
+    a: 'Yes. Questions and options support any language (English, Gujarati, Hindi, and more), Markdown, math equations ($...$ and $$...$$), and inline diagrams for Venn diagrams, geometry, and visual reasoning.',
+  },
+  {
+    q: 'How do I share a quiz with friends or students?',
+    a: 'The easiest way is to send them the .json file or copy-paste the quiz text — they can just use "Upload File" or "Paste JSON" to start right away. If you prefer a direct clickable link, upload the JSON to a simple hosting site like JSONBin or npoint (or GitHub) and paste that URL in the "From Link" tab to get a shareable test link.',
+  },
+  {
+    q: 'Can I use this offline or review results later?',
+    a: 'Yes. You can install CBT Quiz Arena on your phone or computer straight from your browser to practice offline, and export results as an interactive offline HTML file, a print-ready PDF, or a text summary for AI feedback.',
+  },
+]
 
 const router = useRouter()
 const route = useRoute()
@@ -48,7 +95,27 @@ const remoteUrlInput = ref<string>('')
 
 const testName = ref<string>('')
 const duration = ref<number>(60)
-const enableNegativeMarking = ref<boolean>(false)
+const enableNegativeMarking = ref<boolean>(true)
+
+// Collapsible Advanced Settings (all default to authentic GSSSB/existing behavior)
+const showAdvancedSettings = ref<boolean>(false)
+const allowOtherOption = ref<boolean>(true)
+const enableKeyboardShortcuts = ref<boolean>(false)
+const shuffleQuestions = ref<boolean>(false)
+const shuffleOptions = ref<boolean>(false)
+
+const customizedAdvancedCount = computed(() => {
+  let count = 0
+  if (!allowOtherOption.value) count++
+  if (enableKeyboardShortcuts.value) count++
+  if (shuffleQuestions.value) count++
+  if (shuffleOptions.value) count++
+  return count
+})
+
+const configSectionRef = ref<HTMLElement | null>(null)
+const highlightConfig = ref<boolean>(false)
+
 const showResumeDialog = ref<boolean>(false)
 const promptCopied = ref<boolean>(false)
 const promptCopyError = ref<string>('')
@@ -85,9 +152,18 @@ const resumeTimeFormatted = computed(() => {
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 })
 
+const scrollToConfig = async () => {
+  await nextTick()
+  if (configSectionRef.value) {
+    configSectionRef.value.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    highlightConfig.value = true
+    setTimeout(() => {
+      highlightConfig.value = false
+    }, 1600)
+  }
+}
+
 onMounted(async () => {
-  // If the user has an active session, show the resume dialog immediately
-  // before attempting any remote fetch.
   if (hasActiveSession.value) {
     showResumeDialog.value = true
     return
@@ -111,6 +187,11 @@ const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
   if (payload.config.duration) {
     duration.value = payload.config.duration
   }
+
+  // Only auto-scroll on explicit file/link/demo loads (not mid-typing in Paste JSON).
+  if (payload.methodId !== 'json') {
+    scrollToConfig()
+  }
 }
 
 const handleLoadDemoQuiz = async () => {
@@ -126,6 +207,7 @@ const handleLoadDemoQuiz = async () => {
     if (config.duration) {
       duration.value = config.duration
     }
+    scrollToConfig()
   }
 }
 
@@ -182,14 +264,15 @@ const extractUrlLabel = (url: string): string => {
 }
 
 const handleLoadUrl = async (url: string) => {
-  remoteUrlInput.value = url
-  const config = await loadFromUrl(url)
+  const { normalized } = normalizeQuizUrl(url)
+  remoteUrlInput.value = normalized
+  const config = await loadFromUrl(normalized)
   if (config) {
     applyLoadedQuiz({
       methodId: 'link',
       config,
-      sourceLabel: extractUrlLabel(url),
-      sourceUrl: url,
+      sourceLabel: extractUrlLabel(normalized),
+      sourceUrl: normalized,
     })
   }
 }
@@ -213,16 +296,24 @@ const dismissRemoteError = () => {
   remoteFetchError.value = ''
 }
 
-const aiPrompt = `Generate a valid raw JSON quiz (do NOT wrap in markdown code fences). The JSON should have an optional "title" field (a short test name or subject, e.g., "Mathematics", "Science"), a "duration" field (test duration in minutes), and a "questions" array. Each question object should have:
-- "id": a unique number
-- "question": the question text (supports Markdown, LaTeX math with $..$ / $$..$$, and inline <svg> diagrams; place any <svg> on a new line using \\n\\n when helpful)
-- "options": an object with keys like "A", "B", "C", "D" and their values (supports text, LaTeX, and inline <svg>). Use an empty object {} for subjective questions.
-- "answer": the correct option key (e.g., "B"), or an empty string "" for subjective questions.
+// Universal output-format prompt meant to be appended after any user quiz request (any topic, language, or count)
+const aiPrompt = `Return the quiz in valid raw JSON format ONLY (do NOT wrap in markdown code fences). Keep the quiz in the same language I requested above.
 
-For visual questions (Venn diagrams, mirror/water images, paper folding, geometry, patterns):
-- Embed clean inline <svg> directly inside "question" and/or "options" strings (do NOT use external image URLs).
-- Always include viewBox, width, and height on <svg> (~240x160 for questions, ~120x120 for options), and use single quotes (') for SVG attributes so the JSON stays valid without quote escaping.
-- Set explicit stroke, fill, and font-size attributes directly on SVG elements (do not use <style> or <script> tags), and use dark strokes like #1e293b so diagrams and labels (e.g., x, y, a, b, 5 cm) stay clear.
+Schema:
+- "title" (optional): short test name or subject
+- "duration": test duration in minutes (number)
+- "questions": array of question objects, each with:
+  - "id": unique number (1, 2, 3...)
+  - "topic" (optional): short topic tag for performance breakdown
+  - "question": question text (supports Markdown, LaTeX math with $..$ / $$..$$, and inline <svg> on a new line using \\n\\n)
+  - "options": object like {"A": "...", "B": "...", "C": "...", "D": "..."} (supports text, LaTeX, inline <svg>). Use {} for subjective questions.
+  - "answer": correct option key (e.g. "B"), or "" for subjective questions
+  - "explanation" (optional): brief explanation of the answer
+
+For visual questions (Venn diagrams, mirror/water images, paper folding, geometry):
+- Embed clean inline <svg> inside "question" and/or "options" (no external URLs, no <style>/<script>).
+- Always include viewBox, width, and height (~240x160 for questions, ~120x120 for options).
+- Use single quotes (') for all SVG attributes and explicit dark strokes (e.g. #1e293b).
 
 Example:
 {
@@ -231,6 +322,7 @@ Example:
   "questions": [
     {
       "id": 1,
+      "topic": "Right Triangles",
       "question": "Find the value of $x$ in the right triangle below:\\n\\n<svg viewBox='0 0 180 110' width='180' height='110'><polygon points='35,85 145,85 35,20' fill='none' stroke='#1e293b' stroke-width='2'/><text x='75' y='102' font-size='12' fill='#1e293b'>4 cm</text><text x='4' y='56' font-size='12' fill='#1e293b'>3 cm</text><text x='95' y='48' font-size='12' fill='#2563eb'>x</text></svg>",
       "options": {
         "A": "<svg viewBox='0 0 90 40' width='90' height='40'><rect x='4' y='4' width='82' height='32' rx='6' fill='none' stroke='#1e293b' stroke-width='1.5'/><text x='28' y='24' font-size='12' fill='#1e293b'>5 cm</text></svg>",
@@ -238,7 +330,8 @@ Example:
         "C": "7 cm",
         "D": "12 cm"
       },
-      "answer": "A"
+      "answer": "A",
+      "explanation": "By Pythagoras theorem, $x = \\\\sqrt{3^2 + 4^2} = 5$ cm."
     }
   ]
 }`
@@ -247,7 +340,12 @@ const startTest = () => {
   if (!quizData.value) return
   quizData.value.title = testName.value.trim() || undefined
   quizData.value.duration = duration.value
-  initializeTest(quizData.value, enableNegativeMarking.value)
+  initializeTest(quizData.value, enableNegativeMarking.value, {
+    allowOtherOption: allowOtherOption.value,
+    enableKeyboardShortcuts: enableKeyboardShortcuts.value,
+    shuffleQuestions: shuffleQuestions.value,
+    shuffleOptions: shuffleOptions.value,
+  })
   router.push('/test')
 }
 
@@ -278,13 +376,17 @@ const copyPrompt = async () => {
   <div class="min-h-screen bg-background">
     <PageHeader />
     <div class="container max-w-3xl mx-auto py-8 px-4">
-      <!-- Title -->
+      <!-- Hero Section -->
       <div class="text-center mb-8">
+        <div class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 mb-3">
+          <Sparkles class="h-3.5 w-3.5" />
+          Free • 100% Private • Offline-Ready
+        </div>
         <h1 class="text-3xl sm:text-4xl font-bold text-foreground tracking-tight">
-          CBT Quiz Arena
+          Practice Like a Real CBT Exam
         </h1>
-        <p class="mt-2 text-muted-foreground">
-          Upload a JSON file, load from a link, or paste quiz JSON directly to begin.
+        <p class="mt-2.5 text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+          Turn any AI-generated quiz into a timed Computer Based Test — any subject, any language, with math equations, visual diagrams, and AI feedback exports. No login required.
         </p>
         <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
           <span class="text-xs sm:text-sm text-muted-foreground">
@@ -335,6 +437,52 @@ const copyPrompt = async () => {
           <span>{{ demoFetchError }}</span>
         </p>
       </div>
+
+      <!-- 3-Step How It Works Strip -->
+      <section
+        aria-label="How it works"
+        class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6"
+      >
+        <div class="flex items-start gap-2.5 rounded-lg border bg-card p-3.5">
+          <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+            <MessageSquare class="h-4 w-4" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs font-semibold text-foreground">
+              1. Generate with AI
+            </p>
+            <p class="text-xs text-muted-foreground mt-0.5 leading-snug">
+              Ask any AI for a quiz and append our format prompt below.
+            </p>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 rounded-lg border bg-card p-3.5">
+          <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+            <BookOpen class="h-4 w-4" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs font-semibold text-foreground">
+              2. Import &amp; Practice
+            </p>
+            <p class="text-xs text-muted-foreground mt-0.5 leading-snug">
+              Upload a file, open a link, or paste JSON straight into the simulator.
+            </p>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 rounded-lg border bg-card p-3.5">
+          <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-300">
+            <BarChart3 class="h-4 w-4" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs font-semibold text-foreground">
+              3. Review &amp; Improve
+            </p>
+            <p class="text-xs text-muted-foreground mt-0.5 leading-snug">
+              Save HTML/PDF or export a Markdown summary back to AI.
+            </p>
+          </div>
+        </div>
+      </section>
 
       <!-- Import Quiz Card with Extensible Input Method Tabs -->
       <Card class="mb-6">
@@ -429,96 +577,187 @@ const copyPrompt = async () => {
       </Card>
 
       <!-- Configuration Card (uses native fieldset disabled so keyboard Tab cannot enter locked fields) -->
+      <div
+        ref="configSectionRef"
+        class="mb-6 rounded-lg transition-all duration-300"
+        :class="highlightConfig ? 'ring-2 ring-blue-500/70 ring-offset-2 ring-offset-background' : ''"
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle
+              as="h2"
+              class="text-xl"
+            >
+              Test Configuration
+            </CardTitle>
+            <CardDescription v-if="!quizData">
+              Load a quiz above (or click <strong>Load Demo Quiz</strong>) to unlock settings and start your test.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <fieldset
+              :disabled="!quizData"
+              class="space-y-4 disabled:opacity-60"
+            >
+              <div>
+                <Label
+                  for="test-name"
+                  class="mb-2 block"
+                >Test Name (optional)</Label>
+                <Input
+                  id="test-name"
+                  v-model="testName"
+                  type="text"
+                  maxlength="100"
+                  placeholder="e.g. Mathematics Mock Test"
+                />
+              </div>
+
+              <div class="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <Label
+                    for="duration"
+                    class="mb-2 block"
+                  >Duration (minutes)</Label>
+                  <Input
+                    id="duration"
+                    v-model.number="duration"
+                    type="number"
+                    min="1"
+                    max="300"
+                    placeholder="60"
+                  />
+                </div>
+                <div class="flex items-end pb-1">
+                  <label class="flex items-center gap-2.5 min-h-[40px] cursor-pointer select-none">
+                    <input
+                      id="enable-negative-marking"
+                      v-model="enableNegativeMarking"
+                      type="checkbox"
+                      class="h-4 w-4 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                    >
+                    <span class="text-sm">Enable Negative Marking (-0.25)</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Collapsible Advanced Settings -->
+              <div class="rounded-lg border bg-muted/30">
+                <button
+                  type="button"
+                  class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+                  :aria-expanded="showAdvancedSettings"
+                  aria-controls="advanced-settings-panel"
+                  @click="showAdvancedSettings = !showAdvancedSettings"
+                >
+                  <span class="flex items-center gap-2">
+                    <SlidersHorizontal class="h-4 w-4 text-muted-foreground" />
+                    <span>Advanced Settings</span>
+                    <span
+                      v-if="customizedAdvancedCount > 0"
+                      class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      {{ customizedAdvancedCount }} customized
+                    </span>
+                  </span>
+                  <ChevronDown
+                    class="h-4 w-4 text-muted-foreground transition-transform"
+                    :class="showAdvancedSettings ? 'rotate-180' : ''"
+                  />
+                </button>
+
+                <div
+                  v-if="showAdvancedSettings"
+                  id="advanced-settings-panel"
+                  class="border-t px-3.5 py-3 grid sm:grid-cols-2 gap-2.5"
+                >
+                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      v-model="allowOtherOption"
+                      type="checkbox"
+                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                    >
+                    <span class="text-xs sm:text-sm leading-snug">
+                      Allow custom "Other" answer on MCQs
+                      <span class="block text-xs text-muted-foreground">Default: Enabled</span>
+                    </span>
+                  </label>
+
+                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      v-model="enableKeyboardShortcuts"
+                      type="checkbox"
+                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                    >
+                    <span class="text-xs sm:text-sm leading-snug">
+                      Enable keyboard shortcuts
+                      <span class="block text-xs text-muted-foreground">Default: Off (matches real CBT)</span>
+                    </span>
+                  </label>
+
+                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      v-model="shuffleQuestions"
+                      type="checkbox"
+                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                    >
+                    <span class="text-xs sm:text-sm leading-snug">
+                      Shuffle question order
+                      <span class="block text-xs text-muted-foreground">Default: Off</span>
+                    </span>
+                  </label>
+
+                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      v-model="shuffleOptions"
+                      type="checkbox"
+                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                    >
+                    <span class="text-xs sm:text-sm leading-snug">
+                      Shuffle MCQ options
+                      <span class="block text-xs text-muted-foreground">Default: Off</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                class="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 gap-2 mt-2"
+                :disabled="!quizData"
+                @click="startTest"
+              >
+                <Play class="h-4 w-4" />
+                Start Test
+              </Button>
+            </fieldset>
+          </CardContent>
+        </Card>
+      </div>
+
+      <!-- Universal AI Output Format Prompt Card -->
       <Card class="mb-6">
         <CardHeader>
           <CardTitle
             as="h2"
             class="text-xl"
           >
-            Test Configuration
-          </CardTitle>
-          <CardDescription v-if="!quizData">
-            Load a quiz above (or click <strong>Load Demo Quiz</strong>) to unlock settings and start your test.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <fieldset
-            :disabled="!quizData"
-            class="space-y-4 disabled:opacity-60"
-          >
-            <div>
-              <Label
-                for="test-name"
-                class="mb-2 block"
-              >Test Name (optional)</Label>
-              <Input
-                id="test-name"
-                v-model="testName"
-                type="text"
-                maxlength="100"
-                placeholder="e.g. Mathematics Mock Test"
-              />
-            </div>
-
-            <div class="grid sm:grid-cols-2 gap-4">
-              <div>
-                <Label
-                  for="duration"
-                  class="mb-2 block"
-                >Duration (minutes)</Label>
-                <Input
-                  id="duration"
-                  v-model.number="duration"
-                  type="number"
-                  min="1"
-                  max="300"
-                  placeholder="60"
-                />
-              </div>
-              <div class="flex items-end pb-1">
-                <label class="flex items-center gap-2.5 min-h-[40px] cursor-pointer select-none">
-                  <input
-                    id="enable-negative-marking"
-                    v-model="enableNegativeMarking"
-                    type="checkbox"
-                    class="h-4 w-4 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
-                  >
-                  <span class="text-sm">Enable Negative Marking (-0.25)</span>
-                </label>
-              </div>
-            </div>
-
-            <Button
-              type="button"
-              class="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 gap-2 mt-2"
-              :disabled="!quizData"
-              @click="startTest"
-            >
-              <Play class="h-4 w-4" />
-              Start Test
-            </Button>
-          </fieldset>
-        </CardContent>
-      </Card>
-
-      <!-- AI Prompt Card -->
-      <Card>
-        <CardHeader>
-          <CardTitle
-            as="h2"
-            class="text-xl"
-          >
-            AI Prompt Generator
+            AI Output Format Prompt
           </CardTitle>
           <CardDescription>
-            Copy this prompt, generate a quiz with ChatGPT, Gemini, or any LLM, and paste the output directly in the <strong>Paste JSON</strong> tab.
+            Ask any AI for a quiz on <strong>any topic, language, count, or difficulty</strong>, then append this format prompt so the output works directly here.
           </CardDescription>
+          <ol class="mt-2 space-y-1 text-xs text-muted-foreground list-decimal list-inside">
+            <li>Ask your AI (e.g., <em>"Create 20 medium Gujarat History MCQs in Gujarati"</em>).</li>
+            <li>Paste the copied format prompt below your message and send.</li>
+            <li>Copy the AI's raw JSON response into the <strong>Paste JSON</strong> tab above.</li>
+          </ol>
         </CardHeader>
-        <CardContent class="space-y-2">
+        <CardContent class="space-y-3">
           <div class="rounded-lg border bg-muted/60 overflow-hidden">
-            <div class="flex items-center justify-between px-3 py-2 border-b bg-muted/80">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b bg-muted/80">
               <span class="text-xs font-medium text-muted-foreground">
-                Prompt Template
+                Universal Format Template
               </span>
               <Button
                 type="button"
@@ -538,14 +777,57 @@ const copyPrompt = async () => {
                 {{ promptCopied ? 'Copied!' : 'Copy Prompt' }}
               </Button>
             </div>
-            <pre class="text-xs p-4 max-h-[260px] overflow-auto whitespace-pre-wrap leading-relaxed">{{ aiPrompt }}</pre>
+            <pre class="text-xs p-4 max-h-[480px] overflow-auto whitespace-pre-wrap leading-relaxed">{{ aiPrompt }}</pre>
           </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>Open in:</span>
+            <a
+              v-for="ai in AI_QUICK_LINKS"
+              :key="ai.label"
+              :href="ai.href"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent transition-colors"
+            >
+              {{ ai.label }}
+              <ExternalLink class="h-3 w-3 text-muted-foreground" />
+            </a>
+          </div>
+
           <p
             v-if="promptCopyError"
             class="text-xs text-amber-700 dark:text-amber-300"
           >
             {{ promptCopyError }}
           </p>
+        </CardContent>
+      </Card>
+
+      <!-- Compact FAQ Section -->
+      <Card>
+        <CardHeader>
+          <CardTitle
+            as="h2"
+            class="text-xl"
+          >
+            Frequently Asked Questions
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="divide-y">
+          <details
+            v-for="item in FAQ_ITEMS"
+            :key="item.q"
+            class="group py-3 first:pt-0 last:pb-0"
+          >
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground hover:text-primary transition-colors">
+              <span>{{ item.q }}</span>
+              <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+            </summary>
+            <p class="mt-2 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              {{ item.a }}
+            </p>
+          </details>
         </CardContent>
       </Card>
     </div>
@@ -555,7 +837,7 @@ const copyPrompt = async () => {
       :open="showResumeDialog"
       @update:open="(val: boolean) => { if (!val) showResumeDialog = false }"
     >
-      <DialogContent class="sm:max-w-md">
+      <DialogContent class="sm:max-w-md max-w-[calc(100vw-2rem)] rounded-lg">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <AlertTriangle class="h-5 w-5 text-amber-500" />
