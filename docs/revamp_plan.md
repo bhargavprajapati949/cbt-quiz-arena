@@ -1,0 +1,284 @@
+# CBT Quiz Arena — Full Revamp Plan & Tracker
+
+> **Purpose:** Single source of truth and stage-wise implementation tracker for the SEO, UI/UX, Accessibility, CBT Parity, and Product Architecture revamp of CBT Quiz Arena.
+>
+> **Status:** Plan finalized with confirmed decisions + Stage 0 live audit complete. Ready to begin Stage 1.
+
+---
+
+## 1. Confirmed Product & CBT Behavior Decisions (GSSSB / GPSSB Parity)
+
+These rules mirror the **functionality** (not visual styling) of the official GSSSB / GPSSB CBRT portal (`digialm.com`) and reflect explicit project decisions:
+
+- **Single `Mark for Review & Next` button (remove `Save & Mark for Review`):**
+  - If the current question has an answer selected/typed → **save it**, set status to `ANSWERED_AND_MARKED` (*"will also be evaluated"*), and advance to the next question (or open Submit Confirmation Dialog on the last question).
+  - If the current question has **no** answer → set status to `MARKED_FOR_REVIEW`, and advance to the next question (or open Submit Confirmation Dialog on the last question).
+  - Fixes the current bug where `markForReviewAndNext()` in `src/composables/useCbtEngine.ts` unconditionally wipes `selectedOption` and `textResponse`.
+- **Action Bar layout (matching official `digialm.com` screenshot alignment):**
+  - **Left side:** `Mark for Review & Next`, `Clear Response`
+  - **Right side:** `Previous` *(disabled on Q1)*, `Save & Next` *(changes to `Save & Preview Submit` on the last question)*
+- **Strict palette & `Previous` navigation (keep existing behavior):**
+  - Clicking another question in the palette (or `Previous`) **without** clicking `Save & Next` / `Mark for Review & Next` clears the unsaved selection (`clearUnsavedResponse()`). This intentionally mirrors GSSSB/GPSSB behavior and will **not** be converted to auto-save.
+- **Test Instructions Modal (official portal parity):**
+  - Automatically shown **once** when a user starts a new test (`hasSeenInstructions` prevents re-showing on page refresh mid-test).
+  - **Timer wait rule:** On initial open only, the countdown timer waits until the user clicks **`I Understand — Begin Test`**, so reading instructions does not consume exam time.
+  - A compact **Instructions** button in `HeaderBar.vue` lets the user re-open the modal anytime during the test (does **not** pause the timer when reopened).
+  - Covers (inspired by official GSSSB/GPSSB instructions): dynamic total duration, auto-submit at `00:00`, 5-state palette legend table (with *"will also be evaluated"* note on `Answered & Marked`), answering/clear/review rules, strict unsaved-selection warning, dynamic negative-marking note (`-0.25` when enabled vs none), and keyboard shortcuts list (shown only if enabled).
+- **Test screen inclusions & exclusions:**
+  - Excluded: progress bar, Pause button, live per-question countdown/stopwatch shown to the candidate.
+  - Included: **Font Size toggle (`A-` / `A` / `A+`)** and **silent per-question time tracking (`timeSpentSec`)** displayed on Result Page and in exported `.md` summary.
+- **Collapsible `Advanced Settings` under `Test Configuration` (default collapsed):**
+  - Primary visible controls: `Test Name (optional)`, `Duration (minutes)`, `Enable Negative Marking (-0.25)`, and `Start Test`.
+  - Under collapsed **`▸ Advanced Settings`** (with small badge when any option differs from default):
+    - `Allow custom "Other" answer on MCQs` — **default: `true` (ON)**
+    - `Enable Keyboard Shortcuts` — **default: `false` (OFF)** *(so exam candidates don't build habits that don't exist in the real GSSSB/GPSSB portal)*
+    - `Shuffle Questions` — **default: `false` (OFF)**
+    - `Shuffle Options` — **default: `false` (OFF)**
+- **AI Prompt UX (universal, zero restrictions):**
+  - Do **not** restrict users with language dropdowns or feature checkboxes.
+  - Keep **one universal, copy-pasteable Output Format Prompt** designed to be appended right after whatever the user asks the AI (any topic, any language, any difficulty, any count), including optional `explanation` and `topic` fields.
+  - Present it with a concise 3-step micro-guide (`1. Ask AI for your quiz` → `2. Paste this format prompt after your message` → `3. Paste JSON into "Paste JSON" tab`) and quick-open links (`ChatGPT`, `Gemini`, `Claude`).
+- **Dependencies approved:**
+  - Install `@tailwindcss/typography` (so `prose prose-sm` properly styles Markdown).
+  - Remove unused duplicate dependencies `@lucide/vue` and `radix-vue`.
+- **Standalone HTML enhancements:**
+  - **Re-download updated HTML** after editing manual subjective grades offline → included in **Stage 3**.
+  - **Retake Wrong / Full Quiz from live app** → included in **Stage 3**.
+  - **Retake from standalone HTML via redirect to live app with preloaded quiz** → deferred to **Stage 4 (Future Backlog)**.
+- **Local Quiz History retention decision:**
+  - Store the last **20 completed attempts** (newest first) in `localStorage` with graceful quota-error pruning, plus per-attempt **Delete** and **Clear All History** (with confirmation). No complex auto-delete-by-days setting.
+
+---
+
+## 2. Updated Optional Schema Extensions (Backward-Compatible)
+
+All new fields are optional so existing quiz JSON files keep working unchanged. Per-question `marks` / `negativeMarks` and quiz-level custom mark weights are intentionally **omitted** to keep the schema and AI output simple and reliable (`+1` / optional `-0.25`).
+
+### `QuizConfig` (`src/types/index.ts`)
+- `title?: string` *(already implemented)*
+- `duration: number`
+- `questions: RawQuestion[]`
+
+### `RawQuestion` (`src/types/index.ts`)
+- `id: number | string`
+- `question: string`
+- `options: Record<string, string>`
+- `answer: string`
+- `explanation?: string` *(new — shown on Result Page and in HTML/PDF/AI exports)*
+- `topic?: string` *(new — enables topic-wise accuracy breakdown and stronger AI feedback)*
+
+### `AttemptRecord` (`src/types/index.ts`)
+- `questionId: number | string`
+- `selectedOption: string | null`
+- `textResponse: string | null`
+- `status: QuestionStatus`
+- `manualScore?: number`
+- `timeSpentSec?: number` *(new — silent cumulative seconds spent viewing this question)*
+
+### `SessionState` / `ExportedResultPayload`
+- `endsAt?: number` *(new — wall-clock epoch ms timestamp replacing drift-prone decrementing interval)*
+- `hasSeenInstructions?: boolean` *(new — ensures initial Instructions modal appears once per test)*
+- `config.allowOtherOption?: boolean` *(default `true`)*
+- `config.enableKeyboardShortcuts?: boolean` *(default `false`)*
+- `config.shuffleQuestions?: boolean` *(default `false`)*
+- `config.shuffleOptions?: boolean` *(default `false`)*
+
+---
+
+## 3. Stage-Wise Implementation Plan & Tracker
+
+### Stage 0 — Live Chrome Audit Baseline
+- [x] Run full desktop (~1280px) & mobile (~375px) inspection on `http://localhost:5173/#/` via Chrome DevTools.
+- [x] Record exact visual, overflow, contrast, console, network, and a11y observations in **Section 4** below.
+- [x] Prioritize all newly discovered live rendering issues into Stage 1, Stage 2, and Stage 3.
+
+---
+
+### Stage 1 — Dependencies, Core Fixes, Dark Mode, A11y & GSSSB Test Parity (P0)
+
+**Goal:** Fix all confirmed live bugs, dark mode contrast failures, accessibility issues, dependencies, and align Test Page behavior strictly with official GSSSB/GPSSB functionality.
+
+#### 1A. Dependencies & Repository Hygiene
+- [ ] Install `@tailwindcss/typography` and register it in `tailwind.config.js` so `prose prose-sm` formats Markdown properly.
+- [ ] Remove unused duplicate packages `@lucide/vue` and `radix-vue` from `package.json`.
+- [ ] Fix favicon path in `index.html` (`./favicon.svg` instead of root-relative `/favicon.png` which breaks on GH Pages subpaths) and replace/compress the 376 KB `public/favicon.png`.
+- [ ] Remove unused Vite template files (`public/icons.svg`, `src/assets/hero.png`).
+
+#### 1B. CBT Engine, Timer & Silent Per-Question Time Tracking
+- [ ] Merge `saveAndMarkForReview` and `markForReviewAndNext` into a single `markForReviewAndNext()` in `src/composables/useCbtEngine.ts`:
+  - If `hasResponded()` → save with `QuestionStatus.ANSWERED_AND_MARKED` and advance (or open Submit dialog on last question).
+  - If not responded → set `QuestionStatus.MARKED_FOR_REVIEW` and advance (or open Submit dialog on last question).
+- [ ] Add `previousQuestion()` in `src/composables/useCbtEngine.ts` (delegating to `goToQuestion(currentIndex - 1)`, preserving strict `clearUnsavedResponse()` parity; disabled on Q1).
+- [ ] Keep `clearUnsavedResponse()` behavior on palette clicks (strict GSSSB parity).
+- [ ] Update palette legend wording for `ANSWERED_AND_MARKED` to `"Ans. & Marked (evaluated)"`.
+- [ ] Fix timer drift in `src/composables/useTimer.ts` & `src/stores/testSession.ts`:
+  - Persist `endsAt` (epoch ms) when the user begins the test (after closing initial Instructions modal).
+  - Compute `timeRemainingSec = Math.max(0, Math.round((endsAt - Date.now()) / 1000))` on each tick and on `visibilitychange` / `focus`.
+  - Keep backwards compatibility for legacy `localStorage` sessions missing `endsAt`.
+- [ ] Add silent **per-question time tracking (`timeSpentSec`)**:
+  - Track `activeQuestionStartedAt` in memory while on `/test` (flushing elapsed seconds into `store.attempts[q.id].timeSpentSec` on question change, visibility hide, submit, and unmount; paused during initial pre-test Instructions modal).
+  - Do **not** display a live question stopwatch on the Test screen.
+- [ ] Add optional **keyboard shortcuts** on `/test` (active **only** when `store.config.enableKeyboardShortcuts === true`, ignored inside `<input>`/`<textarea>`):
+  - `1–4` / `A–D` select option
+  - `Enter` Save & Next
+  - `ArrowLeft` Previous
+  - `M` Mark for Review & Next
+  - `C` Clear Response
+  - `?` Toggle Instructions modal
+
+#### 1C. Action Bar, Instructions Modal, Font Size & Mobile Test Polish
+- [ ] Update `src/components/layout/ActionBar.vue`:
+  - Remove the second review button (`Save & Mark for Review`).
+  - Layout: **Left** → `Mark for Review & Next`, `Clear Response` | **Right** → `Previous`, `Save & Next` (changes to `Save & Preview Submit` on last question).
+  - No progress bar, no Pause button.
+  - Fix 375px mobile layout so buttons don't orphan awkwardly or use ambiguous labels like `Save+Mark`.
+- [ ] Create `src/components/test/InstructionsDialog.vue` (English, modeled after official GSSSB/GPSSB instructions):
+  - Shows automatically once when entering a new test (timer starts on clicking **`I Understand — Begin Test`**).
+  - Re-openable anytime via an **`Instructions`** button in `HeaderBar.vue` (does not pause timer on reopen).
+  - Displays dynamic duration, 5-state palette symbol table (with *"will also be evaluated"* note), answering/review/unsaved-navigation steps, dynamic negative-marking rule, and shortcut list only if enabled.
+- [ ] Add **Font Size toggle (`A-` / `A` / `A+`)** in `HeaderBar.vue` (persisted safely in `localStorage`, scales `QuestionDisplay.vue` and `ResultReport.vue`).
+- [ ] Fix **mobile floating `PaletteDrawer` overlap** on 375px screens:
+  - Move/integrate the trigger (with `aria-label` and `X / N` indicator) so it never overlaps `ActionBar` buttons or answer options.
+  - Fix auto-focus border glitch on palette button `1` when opening the mobile Sheet.
+- [ ] Respect `store.config.allowOtherOption` (default `true`) in `QuestionDisplay.vue`, and remove the literal `"OTHER."` prefix before `"Other (Write Answer)"`.
+- [ ] Fix **Q15 / visual option card alignment** (`QuestionDisplay.vue`, `ResultReport.vue`):
+  - Center SVGs and vertically align radio circle/checkmark + `A.`/`B.`/`C.`/`D.` label in 2×2 visual option cards.
+  - Remove empty radio circles on unselected Result review options so they don't look clickable.
+  - Fix Demo Quiz Q15 giveaway (`quiz.json`): remove `"Humans"` label from option A only (or label all 4 options symmetrically).
+- [ ] Fix **`SubmitConfirmationDialog` count clarity** (`SubmitConfirmationDialog.vue`): clearly distinguish `"Not Answered (Visited)"` vs `"Not Visited"` so totals visibly add up to `N`.
+
+#### 1D. Validation, Dark Mode, Mobile Overlays & Accessibility Fixes
+- [ ] Strengthen `src/lib/quizValidator.ts` to validate each item in `questions[]`:
+  - Duplicate `id` values
+  - Non-empty string `question`
+  - `options` is a plain object (not `null` or array)
+  - `answer` matches an existing key in `options` for MCQs (or `""` for subjective)
+  - Report exact question number + reason (e.g., `Question #4: answer "E" does not match options A, B, C, D`)
+- [ ] Fix **Export Result dropdown clipping on 375px mobile** (`ExportResultMenu.vue`):
+  - Anchor properly within the viewport (`fixed` on `< sm` or safe width/position) so `"SAVE REPORT"` and icons never clip off the left edge.
+  - Reposition the `(i)` tooltip so it does **not** cover `"Copy for AI"`, and match its `aria-label` to the visible tooltip text.
+- [ ] Fix **stale `aria-label` on `RadioGroupItem` across questions** (`QuestionDisplay.vue`): key `<RadioGroup>` by `currentQuestion.id` so DOM nodes aren't reused with previous questions' labels.
+- [ ] Fix **all dark mode contrast bugs**:
+  - `src/components/result/ResultReport.vue`: negative marking banner, unattempted badge, option highlight states (`bg-green-50`, `bg-red-50`, `bg-green-50/30`), subjective blockquote (`bg-amber-50/50 text-foreground`), and Quick Grade active buttons.
+  - `src/views/HomeView.vue`: Resume Session dialog time-remaining box, disabled `Start Test` contrast, and dark-mode `Load Demo Quiz` contrast vs disabled `Load Quiz`.
+- [ ] Fix **overlapping `Copy` button & height on AI Prompt `<pre>`** in `src/views/HomeView.vue` (move Copy button into a slim header bar above the code block and add `max-h` scroll so the page stays compact).
+- [ ] Fix **3-tab wrapping on 375px mobile** (`HomeView.vue`): prevent `Paste JSON` from wrapping orphaned onto row 2.
+- [ ] Fix `Test Configuration` keyboard accessibility (`HomeView.vue`): replace `opacity-50 pointer-events-none` with native `<fieldset :disabled="!quizData">` plus helper text explaining why it is locked.
+- [ ] Add **confirmation dialog on `Exit to Home`** in `ResultReport.vue` / `ResultView.vue` (and neutralize its harsh red styling on the completed Result screen).
+- [ ] Fix **Result Filter bar minor polish**: add icon to `Subjective` filter chip, add `Clear Filters` button, and add friendly empty state when a filter matches 0 items.
+- [ ] Fix **Pending Grading card** in `ResultReport.vue` to accurately decrement as subjective questions are graded (distinguishing pending vs graded).
+- [ ] Wrap `localStorage` persistence writes safely against quota errors and wrap `navigator.clipboard.writeText(...)` calls in `try/catch` with user feedback.
+- [ ] Fix **console, DevTools & A11y issues**:
+  - Replace deprecated `next()` callback in `src/router/index.ts` navigation guard (`VUE_ROUTER_R0025`).
+  - Add `SheetDescription` (or `sr-only` description) to mobile `PaletteDrawer` `SheetContent`.
+  - Associate/name unlabeled form inputs flagged by DevTools Issues.
+  - Add `aria-label` to all mobile icon-only buttons (`End Test`, `Instructions`, `PaletteDrawer` trigger & close `X`, `Export Result`, `Exit to Home`).
+  - Add `aria-controls` + `role="tabpanel"` on the 3 import tabs (`HomeView.vue`).
+  - Fix heading hierarchy: Home (`h1` → `h2`), Test (add `h1`/`h2` so page isn't only `h3`).
+  - Add `aria-pressed` on filter pills (`ResultReport.vue`) and `aria-current="step"` on active palette button (`PaletteDrawer.vue`).
+  - Improve mobile touch targets toward `>= 40–44px` (tabs, demo buttons, theme toggle, Clear, Quick Grade).
+
+---
+
+### Stage 2 — First-Time User Experience, Home Redesign, Advanced Settings & SEO/PWA (P1)
+
+**Goal:** Make the app immediately clear to non-technical students, keep configuration clean, streamline the universal AI prompt flow, and improve search/share discoverability.
+
+#### 2A. Home Page Onboarding & Collapsible Advanced Settings
+- [ ] Clear plain-language hero value proposition (*"Free, private CBT exam simulator — practice with AI-generated tests, math, Gujarati & visual reasoning"*), avoiding duplicate Header brand + `<h1>` repetition on Home.
+- [ ] Compact **3-step "How It Works"** strip (`1. Ask AI for a quiz` → `2. Paste / Upload / Open Link` → `3. Take Test & Export for AI Feedback`).
+- [ ] Auto-scroll or highlight `Test Configuration` / `Start Test` after loading a quiz (so desktop users immediately see `Start Test` without hunting below the fold).
+- [ ] Add collapsible **`▸ Advanced Settings`** section inside `Test Configuration` (default collapsed, shows subtle badge when any value differs from default):
+  - `Allow custom "Other" answer on MCQs` *(default: ON)*
+  - `Enable Keyboard Shortcuts` *(default: OFF)*
+  - `Shuffle Questions` *(default: OFF)*
+  - `Shuffle Options` *(default: OFF)*
+- [ ] Keep **Load Demo Quiz** & **Download Demo JSON** prominent and clearly separated from the 3 import tabs.
+- [ ] Improve empty-state hints on `Paste JSON` (include `title`, `explanation`, `topic`, SVG, subjective examples in placeholder) and `From Link` (brief note that shareable link appears once a valid URL is entered).
+- [ ] Auto-convert GitHub `blob/` URLs (`github.com/.../blob/...`) to `raw.githubusercontent.com/...` in `src/components/home/LinkQuizInput.vue`.
+- [ ] Compact FAQ section on Home (helps first-time users **and** adds crawlable SEO content).
+
+#### 2B. Universal AI Output-Format Prompt Card (Unrestricted)
+- [ ] Keep **one universal Output Format Prompt** (no language dropdowns or feature checkboxes) designed to be appended right after whatever the user asks the AI (any topic, any language, any count, any difficulty).
+- [ ] Update the prompt to mention optional `explanation` and `topic` fields while keeping `title`, `duration`, `questions` (`id`, `question`, `options`, `answer`), LaTeX, Markdown, and inline `<svg>` concise and clear.
+- [ ] Add a crisp 3-step usage note right above the prompt box + quick-open links (`ChatGPT`, `Gemini`, `Claude`) + slim sticky/header `Copy Prompt` bar with `max-h-[260px]` scroll container.
+
+#### 2C. SEO, Metadata & PWA
+- [ ] Add `canonical`, `og:url`, `og:image` (1200×630 card), `twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`, and `apple-touch-icon` to `index.html`.
+- [ ] Add JSON-LD structured data (`WebApplication` + `FAQPage`) to `index.html`.
+- [ ] Add static `<noscript>` summary / lightweight crawlable content inside `index.html`.
+- [ ] Add dynamic `document.title` updates per route in `src/router/index.ts`.
+- [ ] Add `public/robots.txt` and `public/sitemap.xml`.
+- [ ] Add Web App Manifest (`manifest.webmanifest`) + service worker (`vite-plugin-pwa`, pending approval for adding devDependency) for true installable offline use.
+- [ ] Evaluate GitHub Pages SPA history fallback (`404.html`) vs keeping hash URLs (preserve `?test=` compatibility in either case).
+- [ ] Update `README.md` to document all current and revamped features.
+
+---
+
+### Stage 3 — Result Analytics, Question Time Display, Learning Loop & Local History (P2)
+
+**Goal:** Turn every completed quiz into a complete study & improvement loop.
+
+#### 3A. Richer Result Page & Exports
+- [ ] Display **Score %**, **MCQ Accuracy %**, and **Total Time Spent** cards on `ResultReport.vue` (reusing calculations already in `exportAiReport.ts`).
+- [ ] Display **per-question time taken** (`timeSpentSec`, e.g. `42s` or `1m 18s`) as a subtle badge on each review card in `ResultReport.vue`.
+- [ ] Include **per-question time taken** in `src/lib/exportAiReport.ts` (`.md` summary & Copy for AI) so the AI can spot slow topics too.
+- [ ] Display optional **`explanation`** block under each question on `ResultReport.vue` (and include in PDF/HTML/AI exports).
+- [ ] Add **topic-wise accuracy breakdown** when questions include `topic`.
+- [ ] Add **`Marked for Review` filter** pill alongside Correct/Incorrect/Unattempted/Subjective.
+
+#### 3B. Standalone HTML Re-Download (Updated Manual Grades)
+- [ ] Capture the **pristine pre-mount HTML** in `src/standalone/main.ts` before `app.mount('#app')` runs.
+- [ ] Enable **"Save Updated HTML"** inside `ExportResultMenu.vue` in standalone mode, re-injecting the latest `ExportedResultPayload` (including edited `manualScore`, `timeSpentSec`, `isDarkMode`, `exportedAt`) into `#quiz-result-data` and downloading a fresh `.html` file (zero template bloat!).
+
+#### 3C. Retake Full Quiz & Retake Wrong / Unattempted (Live App)
+- [ ] Add **"Retry Incorrect & Skipped"** and **"Retake Full Quiz"** buttons on the live Result Page (reusing quiz config, appending `— Retry` to title, scaling default duration proportionally).
+
+#### 3D. Local Quiz History (`Recent Attempts`)
+- [ ] Persist the last **20 completed attempts** (newest first) in `localStorage` with graceful `QuotaExceededError` pruning (auto-drop oldest full entries if quota is hit).
+- [ ] Auto-save a completed attempt into history on test submission (and update its stored `manualScore` when Quick Graded on the Result Page).
+- [ ] Render a compact **`Recent Attempts`** section on Home (only shown when ≥1 attempt exists) with Test Name, Date, Score / Accuracy, `View Result`, `Retake`, per-item `Delete`, and `Clear All History` (with confirmation).
+
+---
+
+### Stage 4 — Future Backlog (Deferred)
+- [ ] **Standalone HTML → Live App "Retake Quiz" redirect:** Redirect from an offline saved `.html` file to the live app URL with the quiz preloaded (via compressed URL hash payload for small/medium quizzes or `postMessage` / fallback `.json` download for large SVG-heavy quizzes).
+- [ ] Optional **Gujarati / English toggle** inside the Test `Instructions` modal.
+- [ ] Optional quiz-level custom marking weights (`marksPerQuestion` / `negativeMarks`) if needed beyond `+1 / -0.25`.
+- [ ] Optional IndexedDB migration if users store 100+ large SVG/image quizzes in history.
+
+---
+
+## 4. Live Chrome Audit Findings (Desktop ~1280×800 & Mobile ~375×812)
+
+*Completed 2026-12-21 on `http://localhost:5173/#/` (0 console errors, 0 failed/404 network requests; no code modified).*
+
+### Critical Live Bugs Found
+1. **Export Result dropdown clips off left edge on 375px mobile:** `"SAVE REPORT"` → `"VE REPORT"`, `"TEXT & AI FEEDBACK"` → `"XT & AI FEED"`, icons clipped off-screen.
+2. **Mobile floating `PaletteDrawer` button overlaps `"Mark"` in `ActionBar`** on 375px viewports.
+3. **Stale `aria-label` on `RadioGroupItem` across questions:** Reused radio DOM nodes retained previous questions' labels (Q2 exposed Q1's Mumbai/New Delhi labels; Q15 exposed Q13's math labels; fresh reload left SVG options with empty `B.`/`C.`/`D.` names).
+4. **Result Page & Resume Dialog Dark Mode contrast failures:** Bright unthemed cream negative-marking banner, pale-green/pink option highlights, bright white `Unattempted` pills, low-contrast subjective blockquote (~2.5–3:1 white italic text on gray), and bright Quick Grade active buttons.
+5. **`Test Configuration` locked inputs remain keyboard-focusable:** Verified `#test-name` receives Tab focus and accepts typing while visually dimmed (`pointer-events-none`).
+
+### Layout, UX & Polish Findings
+- **No horizontal overflow** on Desktop (`1280/1280`) or Mobile (`375/375`) across Home, Test, and Result.
+- **Home:** `Paste JSON` wraps orphaned full-width onto row 2 on 375px mobile; `AI Prompt` `<pre>` is `948.5px` tall and the `Copy` button directly overlaps prompt text on both desktop & mobile; loading Demo Quiz does not auto-scroll to `Start Test`; disabled `Start Test` and dark-mode `Load Demo Quiz` have weak contrast while disabled `Load Quiz` looks overly prominent; `From Link` lacks shareable-link hint when empty; `Paste JSON` placeholder omits `title`, SVG, and subjective.
+- **Test:** Mobile `HeaderBar` fits cleanly on 1 row, but `End Test` icon lacks text/`aria-label`; `ActionBar` wraps awkwardly on 375px (`Save` | `Save+Mark` | `Mark` / orphaned `Clear`); mobile `Sheet` auto-focuses button `1` with a heavy outline; `OTHER. Other (Write Answer)` displays technical literal prefix; Q15 2×2 SVG option cards have misaligned radio/label/SVG placement (and Q15 option A alone displays `"Humans"`, giving away the answer).
+- **Submit Dialog:** `"Unattempted"` silently includes `"Not Visited"` (`4 + 11 + 0 + 7 = 22` ≠ `15` total).
+- **Result:** `(i)` tooltip pops downward directly over `"Copy for AI"` (and `aria-label` differs slightly from visible copy); `Pending Grading` stays `2` even after grading both subjective questions (including unresponded Q11); unselected review options show empty radio circles; `Subjective` filter chip lacks an icon; `Exit to Home` uses harsh red warning styling.
+
+### Console, Network, Metadata & Accessibility Findings
+- **Console/Network:** 0 errors, 0 failed requests (`favicon.png` loaded 200 OK locally; Demo Quiz loaded 304 OK from GitHub; KaTeX `.woff2` & Gujarati rendered cleanly). Warnings: `[VUE_ROUTER_R0025]` deprecated `next()` in navigation guard; missing `Description` / `aria-describedby` on `PaletteDrawer` `SheetContent`; DevTools Issues for unlabeled/missing-`id` form field (count: 1 each).
+- **Head Metadata:** Missing `canonical`, `og:url`, `og:image`, `twitter:*`, and JSON-LD.
+- **A11y:** Missing `aria-label` on mobile icon-only buttons (`End Test`, `PaletteDrawer` trigger & close `X`, `Export Result`, `Exit to Home`); missing `aria-controls` / `role="tabpanel"` on import tabs; skipped heading levels (Home `H1→H3`; Test only `H3`); mobile touch targets < 44px on theme toggle (`36×36`), demo buttons (`h=36`), tabs (`h=32`), inputs/`Start Test` (`h=40`), Copy (`h=36`), checkbox (`16×16`).
+- **Confirmed Strengths:** Fast load, zero 404s, crisp KaTeX math + Gujarati script, solid light-canvas inline SVG legibility in dark mode, working multi-select result filtering, accurate live Quick Grade score persistence across reload.
+
+---
+
+## 5. Change Log / Decisions Tracker
+
+| Date | Update |
+|---|---|
+| 2026-12-21 | Created revamp plan & tracker incorporating GSSSB/GPSSB parity notes, single `Mark for Review & Next` fix, Action Bar alignment, font-size toggle, silent per-question time tracking, standalone HTML re-download, and offline Retake Wrong Questions. |
+| 2026-12-21 | Completed live Chrome audit (desktop 1280×800 + mobile 375×812, dark/light modes) and merged all newly discovered bugs into Stage 1, Stage 2, and Section 4. |
+| 2026-12-21 | Updated plan with confirmed decisions: approved `@tailwindcss/typography` + cleanup of unused deps; added `Previous` button on right side next to `Save & Next`; added auto-shown `Instructions` modal (with timer waiting until initial dismissal + header re-open); kept `allowOtherOption` default `true`; dropped per-question/custom `marks`/`negativeMarks` from schema; made keyboard shortcuts optional (default OFF); grouped optional settings under collapsible `Advanced Settings`; simplified AI prompt to one universal output-format prompt (no language/feature selectors); deferred standalone HTML redirect-retake to Stage 4; set local history cap to last 20 attempts with delete/clear. |
