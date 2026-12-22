@@ -45,6 +45,7 @@ export interface SessionConfig {
   enableKeyboardShortcuts?: boolean;
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
+  pauseOnClose?: boolean;
 }
 
 // 5. Pinia State Model
@@ -53,6 +54,7 @@ export interface SessionState {
   isActive: boolean;
   isCompleted: boolean;
   hasSeenInstructions: boolean;
+  wasPausedOrResumed?: boolean;
   endsAt?: number;
   config: SessionConfig;
   questions: RawQuestion[];
@@ -67,12 +69,13 @@ export interface ExportedResultPayload {
   exportedAt: string;
   isDarkMode: boolean;
   timeRemainingSec?: number;
+  wasPausedOrResumed?: boolean;
   config: SessionConfig;
   questions: RawQuestion[];
   attempts: Record<string | number, AttemptRecord>;
 }
 
-// 7. Local Quiz History Entry
+// 7. Local Quiz History Entry & Saved In-Progress Drafts
 export interface HistorySummary {
   total: number;
   maxMarks: number;
@@ -89,9 +92,24 @@ export interface HistoryEntry {
   id: string;
   completedAt: string; // ISO string
   isFavorite: boolean;
+  wasPausedOrResumed?: boolean;
   config: SessionConfig;
   questions: RawQuestion[];
   attempts: Record<string | number, AttemptRecord>;
   timeRemainingSec: number;
   summary: HistorySummary;
+}
+
+export interface InProgressDraft {
+  id: string;
+  savedAt: string; // ISO string
+  hasSeenInstructions: boolean;
+  wasPausedOrResumed?: boolean;
+  config: SessionConfig;
+  questions: RawQuestion[];
+  attempts: Record<string | number, AttemptRecord>;
+  currentIndex: number;
+  timeRemainingSec: number;
+  endsAt?: number; // Defined only when pauseOnClose is false (strict exam clock)
+  answeredCount: number;
 }

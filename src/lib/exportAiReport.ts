@@ -19,6 +19,7 @@ export interface AiReportInput {
   attempts: Record<string | number, AttemptRecord>
   manualScores?: Record<string | number, number | undefined>
   timeRemainingSec?: number
+  wasPausedOrResumed?: boolean
 }
 
 const formatTimestamp = (date: Date): string => {
@@ -79,6 +80,10 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
     }
   }
 
+  if (input.wasPausedOrResumed) {
+    summaryLines.push('- **Timer Note:** Paused / resumed after tab close or interruption')
+  }
+
   summaryLines.push(
     `- **Negative Marking:** ${config.enableNegativeMarking ? 'Enabled (-0.25 per incorrect MCQ)' : 'Disabled'}`,
     `- **Final Score:** ${scoring.total.toFixed(2)} / ${scoring.maxMarks} (${scorePct}%)`,
@@ -134,7 +139,7 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
       }
     }
 
-    if (review.isSubjective || review.isOther) {
+    if ((review.isSubjective || review.isOther) && !review.isUnattempted) {
       const choiceLabel = review.isOther ? 'Other (Custom Text)' : 'Subjective'
       const responseText = review.textResponse?.trim() || 'No response provided.'
       lines.push(`**Student Answer (${choiceLabel}):** ${responseText}`)
@@ -143,8 +148,10 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
       }
     } else if (review.isUnattempted || !review.selectedOptionKey) {
       lines.push('**Student Answer:** None (Unattempted)')
-      const correctText = review.options[review.correctAnswerKey]
-      lines.push(`**Correct Answer:** ${review.correctAnswerKey}${correctText ? ` (${correctText.trim()})` : ''}`)
+      if (review.correctAnswerKey) {
+        const correctText = review.options[review.correctAnswerKey]
+        lines.push(`**Correct Answer:** ${review.correctAnswerKey}${correctText ? ` (${correctText.trim()})` : ''}`)
+      }
     } else {
       const selectedText = review.options[review.selectedOptionKey]
       const correctText = review.options[review.correctAnswerKey]

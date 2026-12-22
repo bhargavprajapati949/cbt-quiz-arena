@@ -39,6 +39,7 @@ if (initialPayload) {
   store.attempts = initialPayload.attempts ?? {}
   store.timeRemainingSec =
     typeof initialPayload.timeRemainingSec === 'number' ? initialPayload.timeRemainingSec : -1
+  store.wasPausedOrResumed = Boolean(initialPayload.wasPausedOrResumed)
   if (typeof initialPayload.isDarkMode === 'boolean') {
     store.isDarkMode = initialPayload.isDarkMode
   }

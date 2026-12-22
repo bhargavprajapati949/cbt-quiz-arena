@@ -42,6 +42,7 @@ const createDefaultConfig = (): SessionConfig => ({
   enableKeyboardShortcuts: false,
   shuffleQuestions: false,
   shuffleOptions: false,
+  pauseOnClose: false,
 });
 
 export const useTestSessionStore = defineStore('testSession', () => {
@@ -49,6 +50,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
   const isActive = ref<boolean>(false);
   const isCompleted = ref<boolean>(false);
   const hasSeenInstructions = ref<boolean>(false);
+  const wasPausedOrResumed = ref<boolean>(false);
   const endsAt = ref<number | undefined>(undefined);
   const config = ref<SessionConfig>(createDefaultConfig());
   const questions = ref<RawQuestion[]>([]);
@@ -133,6 +135,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
     isActive.value = false;
     isCompleted.value = false;
     hasSeenInstructions.value = false;
+    wasPausedOrResumed.value = false;
     endsAt.value = undefined;
     config.value = createDefaultConfig();
     questions.value = [];
@@ -149,6 +152,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
     isActive,
     isCompleted,
     hasSeenInstructions,
+    wasPausedOrResumed,
     endsAt,
     config,
     questions,

@@ -36,6 +36,7 @@ import {
   RotateCcw,
   RefreshCw,
   Tag,
+  PauseCircle,
 } from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
@@ -213,6 +214,7 @@ const getAiReportInput = () => ({
   attempts: store.attempts,
   manualScores: manualScores.value,
   timeRemainingSec: store.timeRemainingSec,
+  wasPausedOrResumed: store.wasPausedOrResumed,
 })
 
 const handleDownloadHtml = () => {
@@ -226,6 +228,7 @@ const handleDownloadHtml = () => {
       exportStandaloneUpdatedHtml(props.pristineHtml, {
         isDarkMode: store.isDarkMode,
         timeRemainingSec: store.timeRemainingSec,
+        wasPausedOrResumed: store.wasPausedOrResumed,
         config: { ...store.config },
         questions: store.questions,
         attempts: store.attempts,
@@ -315,12 +318,21 @@ const handlePrint = () => {
           <h1 class="text-2xl font-bold text-foreground tracking-tight">
             {{ store.config.title || 'Quiz' }} - Result
           </h1>
-          <p
-            v-if="standalone && formattedExportDate"
-            class="text-xs text-muted-foreground mt-1"
-          >
-            Saved interactive result exported on {{ formattedExportDate }}
-          </p>
+          <div class="mt-1 flex flex-wrap items-center gap-2">
+            <span
+              v-if="store.wasPausedOrResumed"
+              class="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <PauseCircle class="h-3 w-3 shrink-0" />
+              Timer paused / resumed
+            </span>
+            <p
+              v-if="standalone && formattedExportDate"
+              class="text-xs text-muted-foreground"
+            >
+              Saved interactive result exported on {{ formattedExportDate }}
+            </p>
+          </div>
         </div>
 
         <div
@@ -805,9 +817,9 @@ const handlePrint = () => {
               />
             </div>
 
-            <!-- Quick-Grade UI for Subjective / OTHER -->
+            <!-- Quick-Grade UI for answered Subjective / OTHER -->
             <div
-              v-if="review.isSubjective || review.isOther"
+              v-if="(review.isSubjective || review.isOther) && !review.isUnattempted"
               class="no-print flex flex-wrap items-center gap-2 pt-3 border-t mt-3"
             >
               <span class="text-xs font-medium text-muted-foreground mr-1">Quick Grade:</span>

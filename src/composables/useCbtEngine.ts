@@ -178,13 +178,23 @@ export function useCbtEngine() {
   const initializeTest = (
     config: QuizConfig,
     enableNegativeMarking: boolean,
-    extraConfig?: Partial<Pick<SessionConfig, 'allowOtherOption' | 'enableKeyboardShortcuts' | 'shuffleQuestions' | 'shuffleOptions'>>
+    extraConfig?: Partial<
+      Pick<
+        SessionConfig,
+        | 'allowOtherOption'
+        | 'enableKeyboardShortcuts'
+        | 'shuffleQuestions'
+        | 'shuffleOptions'
+        | 'pauseOnClose'
+      >
+    >
   ) => {
     stopQuestionTimer();
     store.currentAttemptId = createAttemptId();
     store.isActive = true;
     store.isCompleted = false;
     store.hasSeenInstructions = false;
+    store.wasPausedOrResumed = false;
     store.endsAt = undefined;
     const trimmedTitle = config.title?.trim();
     store.config = {
@@ -195,6 +205,7 @@ export function useCbtEngine() {
       enableKeyboardShortcuts: extraConfig?.enableKeyboardShortcuts ?? false,
       shuffleQuestions: extraConfig?.shuffleQuestions ?? false,
       shuffleOptions: extraConfig?.shuffleOptions ?? false,
+      pauseOnClose: extraConfig?.pauseOnClose ?? false,
     };
     const shouldShuffleQuestions = extraConfig?.shuffleQuestions ?? false;
     const shouldShuffleOptions = extraConfig?.shuffleOptions ?? false;

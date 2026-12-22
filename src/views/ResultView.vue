@@ -37,6 +37,7 @@ const getSessionExtraConfig = () => ({
   enableKeyboardShortcuts: store.config.enableKeyboardShortcuts ?? false,
   shuffleQuestions: store.config.shuffleQuestions ?? false,
   shuffleOptions: store.config.shuffleOptions ?? false,
+  pauseOnClose: store.config.pauseOnClose ?? false,
 })
 
 const handleRetakeFull = () => {
@@ -97,6 +98,7 @@ const handleDownloadHtml = async () => {
     await exportInteractiveHtml({
       isDarkMode: store.isDarkMode,
       timeRemainingSec: store.timeRemainingSec,
+      wasPausedOrResumed: store.wasPausedOrResumed,
       config: { ...store.config },
       questions: store.questions,
       attempts: store.attempts,

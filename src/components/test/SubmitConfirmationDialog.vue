@@ -42,56 +42,57 @@ const handleReturn = () => {
       </DialogHeader>
 
       <!-- Mutually exclusive counts that sum cleanly to total questions -->
-      <div class="grid grid-cols-2 gap-3 py-2">
-        <div class="flex items-center gap-3 rounded-lg border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950/30 p-3">
-          <CheckCircle2 class="h-6 w-6 text-green-600 dark:text-green-400 shrink-0" />
-          <div>
-            <p class="text-2xl font-bold text-green-700 dark:text-green-300 leading-none">
+      <div class="grid grid-cols-2 gap-2 sm:gap-3 py-2">
+        <div class="flex items-center gap-2 sm:gap-3 rounded-lg border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950/30 p-2.5 sm:p-3 min-w-0">
+          <CheckCircle2 class="h-5 w-5 sm:h-6 sm:w-6 text-green-600 dark:text-green-400 shrink-0" />
+          <div class="min-w-0">
+            <p class="text-xl sm:text-2xl font-bold text-green-700 dark:text-green-300 leading-none">
               {{ store.sessionStats.answered }}
             </p>
-            <p class="text-xs text-green-700 dark:text-green-400 mt-0.5">
+            <p class="text-[11px] sm:text-xs text-green-700 dark:text-green-400 mt-0.5 whitespace-nowrap">
               Answered
             </p>
             <p
               v-if="store.sessionStats.answeredAndMarked > 0"
-              class="text-[10px] text-green-700/80 dark:text-green-400/80"
+              class="text-[10px] text-green-700/80 dark:text-green-400/80 whitespace-nowrap"
             >
               incl. {{ store.sessionStats.answeredAndMarked }} marked
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-3">
-          <XCircle class="h-6 w-6 text-red-500 dark:text-red-400 shrink-0" />
-          <div>
-            <p class="text-2xl font-bold text-red-600 dark:text-red-300 leading-none">
+        <div class="flex items-center gap-2 sm:gap-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-2.5 sm:p-3 min-w-0">
+          <XCircle class="h-5 w-5 sm:h-6 sm:w-6 text-red-500 dark:text-red-400 shrink-0" />
+          <div class="min-w-0">
+            <p class="text-xl sm:text-2xl font-bold text-red-600 dark:text-red-300 leading-none">
               {{ store.sessionStats.notAnswered }}
             </p>
-            <p class="text-xs text-red-600 dark:text-red-400 mt-0.5">
+            <p class="text-[11px] sm:text-xs text-red-600 dark:text-red-400 mt-0.5 whitespace-nowrap">
               Not Answered
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-3 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 p-3">
-          <HelpCircle class="h-6 w-6 text-purple-600 dark:text-purple-400 shrink-0" />
-          <div>
-            <p class="text-2xl font-bold text-purple-700 dark:text-purple-300 leading-none">
+        <div class="flex items-center gap-2 sm:gap-3 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 p-2.5 sm:p-3 min-w-0">
+          <HelpCircle class="h-5 w-5 sm:h-6 sm:w-6 text-purple-600 dark:text-purple-400 shrink-0" />
+          <div class="min-w-0">
+            <p class="text-xl sm:text-2xl font-bold text-purple-700 dark:text-purple-300 leading-none">
               {{ store.sessionStats.markedForReview }}
             </p>
-            <p class="text-xs text-purple-700 dark:text-purple-400 mt-0.5">
-              Marked (No Answer)
+            <p class="text-[11px] sm:text-xs text-purple-700 dark:text-purple-400 mt-0.5 whitespace-nowrap">
+              <span class="sm:hidden">Marked Only</span>
+              <span class="hidden sm:inline">Marked (No Answer)</span>
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-3 rounded-lg border bg-muted/50 p-3">
-          <Clock class="h-6 w-6 text-muted-foreground shrink-0" />
-          <div>
-            <p class="text-2xl font-bold text-foreground leading-none">
+        <div class="flex items-center gap-2 sm:gap-3 rounded-lg border bg-muted/50 p-2.5 sm:p-3 min-w-0">
+          <Clock class="h-5 w-5 sm:h-6 sm:w-6 text-muted-foreground shrink-0" />
+          <div class="min-w-0">
+            <p class="text-xl sm:text-2xl font-bold text-foreground leading-none">
               {{ store.sessionStats.notVisited }}
             </p>
-            <p class="text-xs text-muted-foreground mt-0.5">
+            <p class="text-[11px] sm:text-xs text-muted-foreground mt-0.5 whitespace-nowrap">
               Not Visited
             </p>
           </div>

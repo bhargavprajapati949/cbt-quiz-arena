@@ -2,7 +2,7 @@
 
 > **Purpose:** Single source of truth and stage-wise implementation tracker for the SEO, UI/UX, Accessibility, CBT Parity, and Product Architecture revamp of CBT Quiz Arena.
 >
-> **Status:** Stage 1, Stage 2 & Stage 3 complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Stage 4 ready to pick next; Stage 5 holds Future Backlog.
+> **Status:** Stage 1, Stage 2, Stage 3, Stage 4A & Stage 4C complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Stage 4B (optional i18n/schema/IndexedDB) and Stage 5 (Future Backlog) remain.
 
 ---
 
@@ -257,17 +257,17 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 **Goal:** Improve mid-test recovery without losing progress, broaden accessibility/language reach, and polish remaining minor mobile QA items.
 
 #### 4A. Mid-Test Recovery, "Resume Later" & Advanced Settings Tooltips
-- [ ] Add **5th Advanced Setting: `Pause timer if tab is closed / crashed`** (`config.pauseOnClose`, **default: `false` / OFF**):
+- [x] Add **5th Advanced Setting: `Pause timer if tab is closed / crashed`** (`config.pauseOnClose`, **default: `false` / OFF**):
   - **When `OFF` (default — Strict Exam Clock):** `endsAt` keeps counting in real wall-clock time even when the tab is closed or saved via `Resume Later`. On reopen, modal displays live countdown from `endsAt - Date.now()` with a note *"(Timer keeps running until HH:MM)"*; if expired (`<= 0`), shows **"Time Expired"** with **"Submit & View Result"** and **"Discard"** instead of **"Resume Test"**.
   - **When `ON` (Crash-Safe / Pause-on-Close):** While the tab stays open (active or backgrounded), `endsAt` still runs accurately with zero drift. When the tab is closed, crashes, or device dies, reopening ignores the stale `endsAt` and restores `store.timeRemainingSec` (persisted every second, accurate to ~1s without relying on fragile `beforeunload`/`pagehide`); a fresh `endsAt` starts when clicking **`Resume Test`**. Modal notes *"(Timer paused when tab closed)"*.
   - Keep **no Pause button** inside `/test` itself (preserving GSSSB/GPSSB exam-screen parity).
-- [ ] Fix **stale timer display on `In-Progress Session Detected` modal** (`src/views/HomeView.vue`): compute remaining time live from `store.endsAt - Date.now()` when `pauseOnClose` is `false` (and from `store.timeRemainingSec` when `pauseOnClose` is `true`).
-- [ ] Add **3-option recovery modal** (`Resume Test`, `Resume Later`, `Discard & Start New`) when an active session is detected on Home.
-- [ ] Support **`In Progress` entries inside `Recent Attempts`** (`src/stores/quizHistory.ts` / `RecentAttempts.vue`):
-  - Store saved in-progress attempts separately from completed attempts (e.g., `status: 'in-progress' | 'completed'` or a dedicated `savedSessions` list, capped at e.g. 5 active drafts) so clicking **`View Result`**, **`Retake`**, or starting a new quiz never silently overwrites a saved mid-test session.
+- [x] Fix **stale timer display on `In-Progress Session Detected` modal** (`src/views/HomeView.vue`): compute remaining time live from `store.endsAt - Date.now()` when `pauseOnClose` is `false` (and from `store.timeRemainingSec` when `pauseOnClose` is `true`).
+- [x] Add **3-option recovery modal** (`Resume Test`, `Resume Later`, `Discard & Start New`) when an active session is detected on Home.
+- [x] Support **`In Progress` entries inside `Recent Attempts`** (`src/stores/quizHistory.ts` / `RecentAttempts.vue`):
+  - Store saved in-progress attempts separately from completed attempts (`quizDrafts`, capped at 5 active drafts) so clicking **`View Result`**, **`Retake`**, or starting a new quiz never silently overwrites a saved mid-test session.
   - Display a distinct **`In Progress`** pill, `answered / total`, and remaining time (live deadline note if strict, or *"Paused"* badge if `pauseOnClose` is `true`), with **`Resume`** and **`Discard`** actions (no score/accuracy until submitted).
-  - Track `wasPausedOrResumed?: boolean` and show a subtle **`Resumed (Paused)`** / **`Timer Paused`** badge on the **Result Page** and in the exported **AI `.md` summary** whenever an attempt was resumed after closing/pausing.
-- [ ] Add **info `(i)` tooltips to all 5 `Advanced Settings`** on Home (`HomeView.vue`): explain each option clearly in plain non-technical language using an accessible hover + mobile tap-to-expand inline note (matching the `ExportResultMenu.vue` `(i)` pattern so nothing clips on 375px screens).
+  - Track `wasPausedOrResumed?: boolean` and show a subtle **`Timer paused / resumed`** / **`Resumed`** badge on the **Result Page**, in **`Recent Attempts`**, and in the exported **AI `.md` summary** whenever an attempt was resumed after closing/pausing.
+- [x] Add **info `(i)` tooltips to all 5 `Advanced Settings`** on Home (`HomeView.vue`): explain each option clearly in plain non-technical language using an accessible hover + pinned click/tap inline note (works even before loading a quiz, zero clipping on 375px screens).
 
 #### 4B. Multi-Language Support & Optional Schema / Storage Enhancements
 - [ ] **Full Multi-Language Support (i18n):** Translate UI chrome, `InstructionsDialog`, and prompts (English, Gujarati, Hindi, etc.).
@@ -275,8 +275,8 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 - [ ] **Optional IndexedDB migration** if users store 100+ large SVG/image quizzes in history.
 
 #### 4C. Minor Visual Polish (from Live QA)
-- [ ] Improve **mobile `/#/test` header layout (375px)** so long quiz titles don't truncate down to `"Stage..."` (e.g., two-row compact header on `< sm` or hide/relocate secondary title cleanly).
-- [ ] Tighten **mobile `Submit Test?` summary cards (375px)** so `"Not Answered"` and `"Marked (No Answer)"` don't wrap awkwardly onto two lines (compact copy/sizing/padding).
+- [x] Improve **mobile `/#/test` header layout (375px)** so long quiz titles don't truncate down to `"Stage..."` (compact 2-row header on `< sm`, single-row `h-14` preserved on `sm+`).
+- [x] Tighten **mobile `Submit Test?` summary cards (375px)** so `"Not Answered"` and `"Marked Only"` / `"Marked (No Answer)"` sit cleanly on a single line with balanced heights.
 
 ---
 
@@ -326,3 +326,5 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 | 2026-12-22 | Stage 3 follow-up modal polish: stacked 3-button mixed-history **Clear Recent Attempts?** footer vertically in `RecentAttempts.vue` (fixing overflow), added `sm:flex-wrap` + `gap-2` in `DialogFooter.vue`, removed `sm:gap-0` override on `HomeView.vue` Resume dialog, and added mobile margins/rounding to `InstructionsDialog.vue`. Verified live in Chrome (Desktop 1280×800 & Mobile 375×812). |
 | 2026-12-22 | Restructured roadmap: added **4A** (*Mid-Test Recovery, stale `endsAt` modal timer fix & "Resume Later" in Recent Attempts*), kept **4B** (i18n, custom marking weights, IndexedDB), added **4C** (mobile Test header & Submit card polish), and moved **Standalone HTML → Live App Retake redirect** to **Stage 5 — Future Backlog**. |
 | 2026-12-22 | Finalized **4A** plan: added 5th Advanced Setting **`Pause timer if tab is closed / crashed`** (default **`false` / OFF** for strict continuous exam timing; when ON, restores persisted `timeRemainingSec` on reopen with zero Pause button inside `/test`), added subtle paused/resumed badge on Home `Recent Attempts` / Result Page / AI `.md` summary, and added accessible `(i)` hover+tap tooltips explaining all 5 Advanced Settings in plain language. |
+| 2026-12-22 | Completed **Stage 4A & 4C**: implemented `config.pauseOnClose` (default `OFF`, fresh-boot restore on `/test` & Home without losing `endsAt` drift protection while open), live-ticking `In-Progress Session Detected` / `Test Time Expired` recovery modal with 3 options (`Resume Test`, `Resume Later`, `Discard & Start New`), separate `quizDrafts` storage (up to 5 drafts, immune to `Clear History`, auto-stashing unsaved active sessions on `RecentAttempts` clicks), `Timer paused / resumed` / `Resumed` badges + AI `.md` `Timer Note`, pinned `(i)` tooltips for all 5 Advanced Settings (working even before loading a quiz), 2-row compact mobile Test header (`HeaderBar.vue`), and single-line mobile `Submit Test?` summary cards (`SubmitConfirmationDialog.vue`). Verified via `type-check`, `lint`, `build`, 7/7 draft/export assertions, and live Chrome QA (fixed desktop tooltip pin/column alignment and mobile recovery modal grid overflow). |
+| 2026-12-22 | Subjective grading UX polish: renamed `Recent Attempts` badge from `"N pending"` to **`"N to grade"`** with tooltip; updated `resultAnalytics.ts`, `ResultReport.vue`, `exportAiReport.ts`, and `quizHistory.ts` so blank/skipped subjective and empty `"Other"` responses are treated as **Unattempted (0 marks)** (recomputing `localStorage` summaries on load; no legacy blank-graded exception). |

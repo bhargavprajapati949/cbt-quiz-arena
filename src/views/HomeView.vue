@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useTestSessionStore } from '@/stores/testSession'
+import { createAttemptId, useQuizHistoryStore } from '@/stores/quizHistory'
 import { useCbtEngine } from '@/composables/useCbtEngine'
 import { useRemoteQuiz, normalizeQuizUrl } from '@/composables/useRemoteQuiz'
 import type { QuizConfig } from '@/types'
@@ -42,6 +43,9 @@ import {
   BookOpen,
   BarChart3,
   MessageSquare,
+  Info,
+  Bookmark,
+  PauseCircle,
 } from 'lucide-vue-next'
 
 const DEMO_QUIZ_URL =
@@ -79,6 +83,7 @@ const FAQ_ITEMS = [
 const router = useRouter()
 const route = useRoute()
 const store = useTestSessionStore()
+const historyStore = useQuizHistoryStore()
 const { initializeTest, discardTest } = useCbtEngine()
 const { isLoading: isRemoteLoading, fetchError: remoteFetchError, loadFromUrl } = useRemoteQuiz()
 const {
@@ -104,6 +109,82 @@ const allowOtherOption = ref<boolean>(true)
 const enableKeyboardShortcuts = ref<boolean>(false)
 const shuffleQuestions = ref<boolean>(false)
 const shuffleOptions = ref<boolean>(false)
+const pauseOnClose = ref<boolean>(false)
+
+type AdvancedSettingKey =
+  | 'allowOtherOption'
+  | 'enableKeyboardShortcuts'
+  | 'shuffleQuestions'
+  | 'shuffleOptions'
+  | 'pauseOnClose'
+
+const ADVANCED_SETTING_INFO: Record<AdvancedSettingKey, { label: string; defaultHint: string; description: string }> = {
+  allowOtherOption: {
+    label: 'Allow custom "Other" answer on MCQs',
+    defaultHint: 'Default: Enabled',
+    description:
+      'Adds an "Other (Write Answer)" choice to multiple-choice questions so you can type your own answer and grade it manually on the result page.',
+  },
+  enableKeyboardShortcuts: {
+    label: 'Enable keyboard shortcuts',
+    defaultHint: 'Default: Off (matches real CBT)',
+    description:
+      'Lets you use A–D / 1–4 to pick options, Enter for Save & Next, Left Arrow for Previous, M for Mark & Next, C to clear, and ? for Instructions. Kept off by default so exam practice matches real CBT portals.',
+  },
+  shuffleQuestions: {
+    label: 'Shuffle question order',
+    defaultHint: 'Default: Off',
+    description:
+      'Randomizes question order each time you start the test so retakes feel fresh and you do not memorize question positions.',
+  },
+  shuffleOptions: {
+    label: 'Shuffle MCQ options',
+    defaultHint: 'Default: Off',
+    description:
+      'Randomizes A/B/C/D options inside each multiple-choice question while automatically keeping the correct answer key matched.',
+  },
+  pauseOnClose: {
+    label: 'Pause timer if tab is closed / crashed',
+    defaultHint: 'Default: Off (strict exam clock)',
+    description:
+      'When off, the countdown keeps running even if you close the tab or choose Resume Later. When on, closing or crashing preserves your exact remaining time until you click Resume Test (still no Pause button inside the test).',
+  },
+}
+
+const advancedSettingModel = (key: AdvancedSettingKey) => {
+  switch (key) {
+    case 'allowOtherOption':
+      return allowOtherOption
+    case 'enableKeyboardShortcuts':
+      return enableKeyboardShortcuts
+    case 'shuffleQuestions':
+      return shuffleQuestions
+    case 'shuffleOptions':
+      return shuffleOptions
+    case 'pauseOnClose':
+      return pauseOnClose
+  }
+}
+
+const hoveredSettingInfoKey = ref<AdvancedSettingKey | null>(null)
+const pinnedSettingInfoKey = ref<AdvancedSettingKey | null>(null)
+
+const isSettingInfoVisible = (key: AdvancedSettingKey): boolean =>
+  hoveredSettingInfoKey.value === key || pinnedSettingInfoKey.value === key
+
+const handleSettingInfoEnter = (key: AdvancedSettingKey) => {
+  hoveredSettingInfoKey.value = key
+}
+
+const handleSettingInfoLeave = (key: AdvancedSettingKey) => {
+  if (hoveredSettingInfoKey.value === key) {
+    hoveredSettingInfoKey.value = null
+  }
+}
+
+const handleSettingInfoClick = (key: AdvancedSettingKey) => {
+  pinnedSettingInfoKey.value = pinnedSettingInfoKey.value === key ? null : key
+}
 
 const customizedAdvancedCount = computed(() => {
   let count = 0
@@ -111,6 +192,7 @@ const customizedAdvancedCount = computed(() => {
   if (enableKeyboardShortcuts.value) count++
   if (shuffleQuestions.value) count++
   if (shuffleOptions.value) count++
+  if (pauseOnClose.value) count++
   return count
 })
 
@@ -146,11 +228,68 @@ const activeMethodProps = computed(() => {
 
 const hasActiveSession = computed(() => store.isActive && !store.isCompleted)
 
+const resumeNowMs = ref<number>(Date.now())
+const resumeSaveError = ref<string>('')
+let resumeTickInterval: number | null = null
+
+const stopResumeTicker = () => {
+  if (resumeTickInterval !== null) {
+    clearInterval(resumeTickInterval)
+    resumeTickInterval = null
+  }
+}
+
+watch(showResumeDialog, (open) => {
+  if (open) {
+    resumeNowMs.value = Date.now()
+    resumeSaveError.value = ''
+    stopResumeTicker()
+    if (!store.config.pauseOnClose && store.hasSeenInstructions && store.endsAt) {
+      resumeTickInterval = window.setInterval(() => {
+        resumeNowMs.value = Date.now()
+      }, 1000)
+    }
+  } else {
+    stopResumeTicker()
+  }
+})
+
+onUnmounted(() => {
+  stopResumeTicker()
+})
+
+const effectiveResumeRemainingSec = computed<number>(() => {
+  if (!store.hasSeenInstructions || store.config.pauseOnClose || !store.endsAt) {
+    return Math.max(0, store.timeRemainingSec)
+  }
+  return Math.max(0, Math.round((store.endsAt - resumeNowMs.value) / 1000))
+})
+
+const isResumeExpired = computed(
+  () =>
+    store.hasSeenInstructions &&
+    !store.config.pauseOnClose &&
+    Boolean(store.endsAt) &&
+    effectiveResumeRemainingSec.value <= 0
+)
+
 const resumeTimeFormatted = computed(() => {
-  const total = store.timeRemainingSec
-  const min = Math.floor(total / 60)
+  const total = effectiveResumeRemainingSec.value
+  const hours = Math.floor(total / 3600)
+  const min = Math.floor((total % 3600) / 60)
   const sec = total % 60
+  if (hours > 0) {
+    return `${String(hours).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+  }
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+})
+
+const resumeDeadlineLabel = computed<string>(() => {
+  if (!store.endsAt) return ''
+  return new Date(store.endsAt).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 })
 
 const scrollToConfig = async () => {
@@ -346,13 +485,64 @@ const startTest = () => {
     enableKeyboardShortcuts: enableKeyboardShortcuts.value,
     shuffleQuestions: shuffleQuestions.value,
     shuffleOptions: shuffleOptions.value,
+    pauseOnClose: pauseOnClose.value,
   })
   router.push('/test')
 }
 
 const resumeTest = () => {
+  if (store.config.pauseOnClose && store.hasSeenInstructions) {
+    // Discard stale wall-clock deadline so TestView starts a fresh endsAt from saved timeRemainingSec.
+    store.endsAt = undefined
+    store.wasPausedOrResumed = true
+  } else if (!store.config.pauseOnClose && store.endsAt) {
+    store.timeRemainingSec = effectiveResumeRemainingSec.value
+  }
   showResumeDialog.value = false
   router.push('/test')
+}
+
+const submitExpiredSession = () => {
+  store.timeRemainingSec = 0
+  store.endsAt = undefined
+  store.isCompleted = true
+  if (!store.currentAttemptId) {
+    store.currentAttemptId = createAttemptId()
+  }
+  historyStore.saveOrUpdateAttempt({
+    id: store.currentAttemptId,
+    config: store.config,
+    questions: store.questions,
+    attempts: store.attempts,
+    timeRemainingSec: 0,
+    wasPausedOrResumed: store.wasPausedOrResumed,
+  })
+  showResumeDialog.value = false
+  router.push('/result')
+}
+
+const saveSessionForLater = async () => {
+  resumeSaveError.value = ''
+  const id = store.currentAttemptId || createAttemptId()
+  const isPaused = Boolean(store.config.pauseOnClose && store.hasSeenInstructions)
+  const saved = historyStore.saveDraft({
+    id,
+    config: store.config,
+    questions: store.questions,
+    attempts: store.attempts,
+    currentIndex: store.currentIndex,
+    timeRemainingSec: effectiveResumeRemainingSec.value,
+    hasSeenInstructions: store.hasSeenInstructions,
+    wasPausedOrResumed: store.wasPausedOrResumed || isPaused,
+    endsAt: store.config.pauseOnClose ? undefined : store.endsAt,
+  })
+  if (!saved.saved) {
+    resumeSaveError.value = saved.error || 'Could not save this test for later.'
+    return
+  }
+  discardTest()
+  showResumeDialog.value = false
+  await checkAndLoadRemoteQuiz()
 }
 
 const discardAndRestart = async () => {
@@ -595,7 +785,7 @@ const copyPrompt = async () => {
               Load a quiz above (or click <strong>Load Demo Quiz</strong>) to unlock settings and start your test.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent class="space-y-4">
             <fieldset
               :disabled="!quizData"
               class="space-y-4 disabled:opacity-60"
@@ -641,97 +831,96 @@ const copyPrompt = async () => {
                   </label>
                 </div>
               </div>
+            </fieldset>
 
-              <!-- Collapsible Advanced Settings -->
-              <div class="rounded-lg border bg-muted/30">
-                <button
-                  type="button"
-                  class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/50 rounded-lg transition-colors"
-                  :aria-expanded="showAdvancedSettings"
-                  aria-controls="advanced-settings-panel"
-                  @click="showAdvancedSettings = !showAdvancedSettings"
-                >
-                  <span class="flex items-center gap-2">
-                    <SlidersHorizontal class="h-4 w-4 text-muted-foreground" />
-                    <span>Advanced Settings</span>
-                    <span
-                      v-if="customizedAdvancedCount > 0"
-                      class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                    >
-                      {{ customizedAdvancedCount }} customized
-                    </span>
+            <!-- Collapsible Advanced Settings (kept outside locked fieldset so info tooltips always work) -->
+            <div class="rounded-lg border bg-muted/30">
+              <button
+                type="button"
+                class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+                :aria-expanded="showAdvancedSettings"
+                aria-controls="advanced-settings-panel"
+                @click="showAdvancedSettings = !showAdvancedSettings"
+              >
+                <span class="flex items-center gap-2">
+                  <SlidersHorizontal class="h-4 w-4 text-muted-foreground" />
+                  <span>Advanced Settings</span>
+                  <span
+                    v-if="customizedAdvancedCount > 0"
+                    class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                  >
+                    {{ customizedAdvancedCount }} customized
                   </span>
-                  <ChevronDown
-                    class="h-4 w-4 text-muted-foreground transition-transform"
-                    :class="showAdvancedSettings ? 'rotate-180' : ''"
-                  />
-                </button>
+                </span>
+                <ChevronDown
+                  class="h-4 w-4 text-muted-foreground transition-transform"
+                  :class="showAdvancedSettings ? 'rotate-180' : ''"
+                />
+              </button>
 
+              <div
+                v-if="showAdvancedSettings"
+                id="advanced-settings-panel"
+                class="border-t px-3.5 py-3 grid sm:grid-cols-2 gap-3"
+              >
                 <div
-                  v-if="showAdvancedSettings"
-                  id="advanced-settings-panel"
-                  class="border-t px-3.5 py-3 grid sm:grid-cols-2 gap-2.5"
+                  v-for="(info, key) in ADVANCED_SETTING_INFO"
+                  :key="key"
+                  class="space-y-1.5"
                 >
-                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      v-model="allowOtherOption"
-                      type="checkbox"
-                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                  <div class="flex items-start justify-between gap-2">
+                    <label
+                      class="flex items-start gap-2.5 select-none min-w-0 flex-1"
+                      :class="quizData ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'"
                     >
-                    <span class="text-xs sm:text-sm leading-snug">
-                      Allow custom "Other" answer on MCQs
-                      <span class="block text-xs text-muted-foreground">Default: Enabled</span>
-                    </span>
-                  </label>
+                      <input
+                        v-model="advancedSettingModel(key).value"
+                        type="checkbox"
+                        :disabled="!quizData"
+                        class="h-4 w-4 mt-0.5 shrink-0 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                      >
+                      <span class="text-xs sm:text-sm leading-snug">
+                        {{ info.label }}
+                        <span class="block text-xs text-muted-foreground">{{ info.defaultHint }}</span>
+                      </span>
+                    </label>
 
-                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      v-model="enableKeyboardShortcuts"
-                      type="checkbox"
-                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                    <button
+                      type="button"
+                      class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      :class="pinnedSettingInfoKey === key ? 'bg-muted text-foreground' : ''"
+                      :aria-label="info.description"
+                      :aria-expanded="isSettingInfoVisible(key)"
+                      @mouseenter="handleSettingInfoEnter(key)"
+                      @mouseleave="handleSettingInfoLeave(key)"
+                      @focus="handleSettingInfoEnter(key)"
+                      @blur="handleSettingInfoLeave(key)"
+                      @click.stop.prevent="handleSettingInfoClick(key)"
                     >
-                    <span class="text-xs sm:text-sm leading-snug">
-                      Enable keyboard shortcuts
-                      <span class="block text-xs text-muted-foreground">Default: Off (matches real CBT)</span>
-                    </span>
-                  </label>
+                      <Info class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
 
-                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      v-model="shuffleQuestions"
-                      type="checkbox"
-                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
-                    >
-                    <span class="text-xs sm:text-sm leading-snug">
-                      Shuffle question order
-                      <span class="block text-xs text-muted-foreground">Default: Off</span>
-                    </span>
-                  </label>
-
-                  <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      v-model="shuffleOptions"
-                      type="checkbox"
-                      class="h-4 w-4 mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
-                    >
-                    <span class="text-xs sm:text-sm leading-snug">
-                      Shuffle MCQ options
-                      <span class="block text-xs text-muted-foreground">Default: Off</span>
-                    </span>
-                  </label>
+                  <p
+                    v-if="isSettingInfoVisible(key)"
+                    role="tooltip"
+                    class="rounded-md border bg-background px-2.5 py-2 text-xs text-muted-foreground leading-relaxed"
+                  >
+                    {{ info.description }}
+                  </p>
                 </div>
               </div>
+            </div>
 
-              <Button
-                type="button"
-                class="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 gap-2 mt-2"
-                :disabled="!quizData"
-                @click="startTest"
-              >
-                <Play class="h-4 w-4" />
-                Start Test
-              </Button>
-            </fieldset>
+            <Button
+              type="button"
+              class="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 gap-2 mt-2"
+              :disabled="!quizData"
+              @click="startTest"
+            >
+              <Play class="h-4 w-4" />
+              Start Test
+            </Button>
           </CardContent>
         </Card>
       </div>
@@ -836,7 +1025,7 @@ const copyPrompt = async () => {
       </Card>
     </div>
 
-    <!-- Resume Session Dialog -->
+    <!-- Resume / Recovery Session Dialog -->
     <Dialog
       :open="showResumeDialog"
       @update:open="(val: boolean) => { if (!val) showResumeDialog = false }"
@@ -844,33 +1033,118 @@ const copyPrompt = async () => {
       <DialogContent class="sm:max-w-md max-w-[calc(100vw-2rem)] rounded-lg">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
-            <AlertTriangle class="h-5 w-5 text-amber-500" />
-            In-Progress Session Detected
+            <AlertTriangle
+              class="h-5 w-5 shrink-0"
+              :class="isResumeExpired ? 'text-red-500' : 'text-amber-500'"
+            />
+            {{ isResumeExpired ? 'Test Time Expired' : 'In-Progress Session Detected' }}
           </DialogTitle>
           <DialogDescription>
-            You have an unfinished test session.
+            <template v-if="isResumeExpired">
+              The timer for <strong>{{ store.config.title || 'Quiz' }}</strong> ended while you were away. Submit now to see your result, or discard it.
+            </template>
+            <template v-else>
+              You have an unfinished session for <strong>{{ store.config.title || 'Quiz' }}</strong>. Choose <strong>Resume Later</strong> to save it in Recent Attempts.
+            </template>
           </DialogDescription>
         </DialogHeader>
-        <div class="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 rounded-lg text-sm">
-          <Clock class="h-4 w-4 text-amber-600 dark:text-amber-400" />
-          <span class="text-amber-800 dark:text-amber-200">Time remaining: <strong>{{ resumeTimeFormatted }}</strong></span>
+
+        <div
+          class="flex items-start gap-2.5 p-3 border rounded-lg text-sm min-w-0"
+          :class="isResumeExpired
+            ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/30 dark:border-red-800 dark:text-red-200'
+            : store.config.pauseOnClose
+              ? 'bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950/30 dark:border-blue-800 dark:text-blue-200'
+              : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200'"
+        >
+          <PauseCircle
+            v-if="store.config.pauseOnClose && store.hasSeenInstructions"
+            class="h-4 w-4 shrink-0 mt-0.5"
+          />
+          <Clock
+            v-else
+            class="h-4 w-4 shrink-0 mt-0.5"
+          />
+          <div class="space-y-0.5">
+            <p v-if="isResumeExpired">
+              Your strict exam clock expired at <strong>{{ resumeDeadlineLabel }}</strong>.
+            </p>
+            <p v-else>
+              Time remaining: <strong class="font-mono">{{ resumeTimeFormatted }}</strong>
+            </p>
+            <p class="text-xs opacity-90">
+              <template v-if="!store.hasSeenInstructions">
+                Instructions not started yet — full duration available.
+              </template>
+              <template v-else-if="store.config.pauseOnClose">
+                Timer paused when tab closed.
+              </template>
+              <template v-else-if="!isResumeExpired && resumeDeadlineLabel">
+                Timer keeps running until {{ resumeDeadlineLabel }} (strict exam clock).
+              </template>
+            </p>
+          </div>
         </div>
-        <DialogFooter class="gap-2 pt-2">
-          <Button
-            variant="outline"
-            class="gap-1.5"
-            @click="discardAndRestart"
-          >
-            <Trash2 class="h-4 w-4" />
-            Discard &amp; Start New
-          </Button>
-          <Button
-            class="bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
-            @click="resumeTest"
-          >
-            <Play class="h-4 w-4" />
-            Resume Test
-          </Button>
+
+        <p
+          v-if="resumeSaveError"
+          class="text-xs text-red-600 dark:text-red-400"
+        >
+          {{ resumeSaveError }}
+        </p>
+
+        <DialogFooter
+          class="pt-2"
+          :class="isResumeExpired ? 'flex-col-reverse sm:flex-row gap-2' : 'flex-col sm:flex-col gap-2 sm:gap-x-0'"
+        >
+          <template v-if="isResumeExpired">
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full sm:w-auto gap-1.5"
+              @click="discardAndRestart"
+            >
+              <Trash2 class="h-4 w-4" />
+              Discard
+            </Button>
+            <Button
+              type="button"
+              class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+              @click="submitExpiredSession"
+            >
+              <BarChart3 class="h-4 w-4" />
+              Submit &amp; View Result
+            </Button>
+          </template>
+
+          <template v-else>
+            <Button
+              type="button"
+              class="w-full bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+              @click="resumeTest"
+            >
+              <Play class="h-4 w-4 shrink-0" />
+              Resume Test
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full h-auto min-h-[40px] py-2 whitespace-normal gap-1.5"
+              @click="saveSessionForLater"
+            >
+              <Bookmark class="h-4 w-4 shrink-0" />
+              Resume Later
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              class="w-full gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10"
+              @click="discardAndRestart"
+            >
+              <Trash2 class="h-4 w-4 shrink-0" />
+              Discard &amp; Start New
+            </Button>
+          </template>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,10 +1,20 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { AttemptRecord, HistoryEntry, HistorySummary, RawQuestion, SessionConfig } from '@/types'
+import {
+  QuestionStatus,
+  type AttemptRecord,
+  type HistoryEntry,
+  type HistorySummary,
+  type InProgressDraft,
+  type RawQuestion,
+  type SessionConfig,
+} from '@/types'
 import { computeScoringResult } from '@/lib/resultAnalytics'
 
 export const HISTORY_STORAGE_KEY = 'quizHistory'
+export const DRAFTS_STORAGE_KEY = 'quizDrafts'
 export const MAX_NON_FAVORITE_HISTORY = 20
+export const MAX_SAVED_DRAFTS = 5
 
 export interface SaveHistoryResult {
   saved: boolean
@@ -19,7 +29,21 @@ export interface SaveAttemptInput {
   attempts: Record<string | number, AttemptRecord>
   timeRemainingSec: number
   completedAt?: string
+  wasPausedOrResumed?: boolean
   manualScores?: Record<string | number, number | undefined>
+}
+
+export interface SaveDraftInput {
+  id: string
+  config: SessionConfig
+  questions: RawQuestion[]
+  attempts: Record<string | number, AttemptRecord>
+  currentIndex: number
+  timeRemainingSec: number
+  hasSeenInstructions: boolean
+  wasPausedOrResumed?: boolean
+  endsAt?: number
+  savedAt?: string
 }
 
 const cloneValue = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -30,6 +54,20 @@ const isQuotaError = (error: unknown): boolean => {
     return true
   }
   return /quota/i.test(error.message)
+}
+
+const countAnswered = (
+  questions: RawQuestion[],
+  attempts: Record<string | number, AttemptRecord>
+): number => {
+  let count = 0
+  for (const q of questions) {
+    const status = attempts[q.id]?.status
+    if (status === QuestionStatus.ANSWERED || status === QuestionStatus.ANSWERED_AND_MARKED) {
+      count++
+    }
+  }
+  return count
 }
 
 const readStoredEntries = (): HistoryEntry[] => {
@@ -54,6 +92,44 @@ const readStoredEntries = (): HistoryEntry[] => {
     ).map((item) => ({
       ...item,
       isFavorite: Boolean(item.isFavorite),
+      wasPausedOrResumed: Boolean(item.wasPausedOrResumed),
+      // Recompute summary on load so older saved attempts automatically reflect updated scoring rules
+      // (e.g., blank subjective questions no longer showing as pending grading).
+      summary: buildHistorySummary(
+        item.questions,
+        item.attempts,
+        Boolean(item.config.enableNegativeMarking)
+      ),
+    }))
+  } catch {
+    return []
+  }
+}
+
+const readStoredDrafts = (): InProgressDraft[] => {
+  try {
+    const raw = localStorage.getItem(DRAFTS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (item): item is InProgressDraft =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof item.id === 'string' &&
+        typeof item.savedAt === 'string' &&
+        Array.isArray(item.questions) &&
+        typeof item.attempts === 'object' &&
+        item.attempts !== null &&
+        typeof item.config === 'object' &&
+        item.config !== null
+    ).map((item) => ({
+      ...item,
+      hasSeenInstructions: Boolean(item.hasSeenInstructions),
+      wasPausedOrResumed: Boolean(item.wasPausedOrResumed),
+      currentIndex: typeof item.currentIndex === 'number' ? item.currentIndex : 0,
+      timeRemainingSec: typeof item.timeRemainingSec === 'number' ? item.timeRemainingSec : 0,
+      answeredCount: countAnswered(item.questions, item.attempts),
     }))
   } catch {
     return []
@@ -111,6 +187,25 @@ const enforceNonFavoriteCap = (list: HistoryEntry[]): number => {
   return pruned
 }
 
+const dropOldestDraft = (list: InProgressDraft[], protectedId?: string): boolean => {
+  let oldestIdx = -1
+  let oldestTime = Infinity
+
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].id === protectedId) continue
+    const t = new Date(list[i].savedAt).getTime()
+    const safeT = Number.isNaN(t) ? 0 : t
+    if (safeT <= oldestTime) {
+      oldestTime = safeT
+      oldestIdx = i
+    }
+  }
+
+  if (oldestIdx === -1) return false
+  list.splice(oldestIdx, 1)
+  return true
+}
+
 export const createAttemptId = (): string => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
@@ -120,6 +215,7 @@ export const createAttemptId = (): string => {
 
 export const useQuizHistoryStore = defineStore('quizHistory', () => {
   const entries = ref<HistoryEntry[]>(readStoredEntries())
+  const drafts = ref<InProgressDraft[]>(readStoredDrafts())
   const lastSaveError = ref<string | null>(null)
 
   const sortedEntries = computed<HistoryEntry[]>(() => {
@@ -129,6 +225,14 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
       }
       const timeA = new Date(a.completedAt).getTime()
       const timeB = new Date(b.completedAt).getTime()
+      return (Number.isNaN(timeB) ? 0 : timeB) - (Number.isNaN(timeA) ? 0 : timeA)
+    })
+  })
+
+  const sortedDrafts = computed<InProgressDraft[]>(() => {
+    return [...drafts.value].sort((a, b) => {
+      const timeA = new Date(a.savedAt).getTime()
+      const timeB = new Date(b.savedAt).getTime()
       return (Number.isNaN(timeB) ? 0 : timeB) - (Number.isNaN(timeA) ? 0 : timeA)
     })
   })
@@ -179,6 +283,36 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     }
   }
 
+  const persistDrafts = (candidate: InProgressDraft[], protectedId?: string): SaveHistoryResult => {
+    let prunedCount = 0
+    while (candidate.length > MAX_SAVED_DRAFTS) {
+      if (!dropOldestDraft(candidate, protectedId)) break
+      prunedCount++
+    }
+
+    while (true) {
+      try {
+        localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(candidate))
+        drafts.value = candidate
+        lastSaveError.value = null
+        return { saved: true, prunedCount }
+      } catch (error) {
+        if (!isQuotaError(error)) {
+          const message = 'Unable to save in-progress test in this browser.'
+          lastSaveError.value = message
+          return { saved: false, prunedCount, error: message }
+        }
+        if (!dropOldestDraft(candidate, protectedId)) {
+          const message =
+            'Browser storage is full, so this test could not be saved for later. Delete older saved attempts or finish this test now.'
+          lastSaveError.value = message
+          return { saved: false, prunedCount, error: message }
+        }
+        prunedCount++
+      }
+    }
+  }
+
   const saveOrUpdateAttempt = (input: SaveAttemptInput): SaveHistoryResult => {
     const candidate = cloneValue(entries.value)
     const clonedConfig = cloneValue(input.config)
@@ -196,6 +330,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
       const existing = candidate[existingIdx]
       candidate[existingIdx] = {
         ...existing,
+        wasPausedOrResumed: Boolean(input.wasPausedOrResumed ?? existing.wasPausedOrResumed),
         config: clonedConfig,
         questions: clonedQuestions,
         attempts: clonedAttempts,
@@ -207,6 +342,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         id: input.id,
         completedAt: input.completedAt ?? new Date().toISOString(),
         isFavorite: false,
+        wasPausedOrResumed: Boolean(input.wasPausedOrResumed),
         config: clonedConfig,
         questions: clonedQuestions,
         attempts: clonedAttempts,
@@ -217,6 +353,47 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     }
 
     return persistList(candidate, input.id)
+  }
+
+  const saveDraft = (input: SaveDraftInput): SaveHistoryResult => {
+    const candidate = cloneValue(drafts.value)
+    const clonedConfig = cloneValue(input.config)
+    const clonedQuestions = cloneValue(input.questions)
+    const clonedAttempts = cloneValue(input.attempts)
+    const shouldPause = Boolean(clonedConfig.pauseOnClose)
+
+    const draft: InProgressDraft = {
+      id: input.id,
+      savedAt: input.savedAt ?? new Date().toISOString(),
+      hasSeenInstructions: input.hasSeenInstructions,
+      wasPausedOrResumed: Boolean(input.wasPausedOrResumed || shouldPause),
+      config: clonedConfig,
+      questions: clonedQuestions,
+      attempts: clonedAttempts,
+      currentIndex: Math.min(Math.max(0, input.currentIndex), Math.max(0, clonedQuestions.length - 1)),
+      timeRemainingSec: Math.max(0, input.timeRemainingSec),
+      // Only keep wall-clock deadline when strict continuous timing is active (pauseOnClose is false).
+      endsAt: shouldPause ? undefined : input.endsAt,
+      answeredCount: countAnswered(clonedQuestions, clonedAttempts),
+    }
+
+    const existingIdx = candidate.findIndex((d) => d.id === input.id)
+    if (existingIdx !== -1) {
+      candidate[existingIdx] = draft
+    } else {
+      candidate.unshift(draft)
+    }
+
+    return persistDrafts(candidate, input.id)
+  }
+
+  const deleteDraft = (id: string): void => {
+    const candidate = cloneValue(drafts.value).filter((d) => d.id !== id)
+    persistDrafts(candidate)
+  }
+
+  const getDraftById = (id: string): InProgressDraft | undefined => {
+    return drafts.value.find((d) => d.id === id)
   }
 
   const updateAttemptManualScores = (
@@ -283,11 +460,16 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
 
   return {
     entries,
+    drafts,
     sortedEntries,
+    sortedDrafts,
     nonFavoriteCount,
     favoriteCount,
     lastSaveError,
     saveOrUpdateAttempt,
+    saveDraft,
+    deleteDraft,
+    getDraftById,
     updateAttemptManualScores,
     toggleFavorite,
     deleteEntry,

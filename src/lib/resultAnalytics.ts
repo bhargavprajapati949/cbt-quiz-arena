@@ -88,8 +88,17 @@ export function computeScoringResult(
 
     const isSubjectiveQ = Object.keys(q.options).length === 0
     const isOther = attempt.selectedOption === 'OTHER'
+    const isRespondedStatus =
+      attempt.status !== QuestionStatus.NOT_VISITED &&
+      attempt.status !== QuestionStatus.NOT_ANSWERED
+    const hasTextResponse = Boolean(attempt.textResponse && attempt.textResponse.trim() !== '')
 
     if (isSubjectiveQ || isOther) {
+      if (!(isRespondedStatus && hasTextResponse)) {
+        unattempted++
+        continue
+      }
+
       subjective++
       const explicitScore =
         manualScores && Object.prototype.hasOwnProperty.call(manualScores, q.id)
@@ -103,8 +112,7 @@ export function computeScoringResult(
     }
 
     if (
-      attempt.status === QuestionStatus.NOT_VISITED ||
-      attempt.status === QuestionStatus.NOT_ANSWERED ||
+      !isRespondedStatus ||
       attempt.selectedOption === null ||
       attempt.selectedOption === ''
     ) {
@@ -153,11 +161,18 @@ export function buildQuestionReviews(
     const attempt = attempts[q.id]
     const isSubjectiveQ = Object.keys(q.options).length === 0
     const isOther = attempt?.selectedOption === 'OTHER'
-    const isUnattempted = !attempt ||
-      attempt.selectedOption === null ||
-      attempt.selectedOption === '' ||
-      attempt.status === QuestionStatus.NOT_VISITED ||
-      attempt.status === QuestionStatus.NOT_ANSWERED
+    const isRespondedStatus =
+      attempt !== undefined &&
+      attempt.status !== QuestionStatus.NOT_VISITED &&
+      attempt.status !== QuestionStatus.NOT_ANSWERED
+    const hasTextResponse = Boolean(attempt?.textResponse && attempt.textResponse.trim() !== '')
+
+    const isUnattempted = isSubjectiveQ || isOther
+      ? !(isRespondedStatus && hasTextResponse)
+      : !attempt ||
+        !isRespondedStatus ||
+        attempt.selectedOption === null ||
+        attempt.selectedOption === ''
 
     const isMarkedForReview =
       attempt?.status === QuestionStatus.MARKED_FOR_REVIEW ||
@@ -177,10 +192,10 @@ export function buildQuestionReviews(
       options: q.options,
       correctAnswerKey: q.answer,
       selectedOptionKey: attempt?.selectedOption ?? null,
-      isCorrect: !isSubjectiveQ && !isOther && attempt?.selectedOption === q.answer,
+      isCorrect: !isSubjectiveQ && !isOther && !isUnattempted && attempt?.selectedOption === q.answer,
       isSubjective: isSubjectiveQ,
       isOther,
-      isUnattempted: isUnattempted && !isSubjectiveQ && !isOther,
+      isUnattempted,
       isMarkedForReview,
       isManuallyGraded,
       manualScore: isManuallyGraded ? explicitScore : 0,
@@ -193,7 +208,9 @@ export function buildQuestionReviews(
 }
 
 export function getOutcomeCategory(review: QuestionReview): OutcomeCategory {
-  if (review.isSubjective || review.isOther) return 'subjective'
+  if ((review.isSubjective || review.isOther) && !review.isUnattempted) {
+    return 'subjective'
+  }
   if (review.isUnattempted) return 'unattempted'
   if (review.isCorrect) return 'correct'
   return 'incorrect'

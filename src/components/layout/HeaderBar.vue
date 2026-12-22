@@ -48,7 +48,92 @@ const fontLabelMap: Record<FontScale, string> = {
 
 <template>
   <header class="no-print sticky top-0 z-50 w-full border-b bg-background shadow-sm">
-    <div class="flex h-14 items-center justify-between px-3 sm:px-4 gap-2">
+    <!-- Mobile (< sm): 2-row compact layout so long quiz titles are readable instead of truncated -->
+    <div class="sm:hidden">
+      <div class="flex h-11 items-center justify-between gap-2 px-3">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <FileText class="h-3.5 w-3.5" />
+          </div>
+          <span
+            class="text-sm font-semibold truncate"
+            :title="store.config.title || 'Quiz'"
+          >
+            {{ store.config.title || 'Quiz' }}
+          </span>
+        </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="h-8 w-8 shrink-0 rounded-md"
+          :aria-label="store.isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'"
+          @click="toggleDarkMode"
+        >
+          <Sun
+            v-if="store.isDarkMode"
+            class="h-4 w-4"
+          />
+          <Moon
+            v-else
+            class="h-4 w-4"
+          />
+        </Button>
+      </div>
+
+      <div class="flex h-10 items-center justify-between gap-2 px-3 border-t bg-muted/20">
+        <div
+          v-if="store.isActive && !store.isCompleted"
+          class="flex items-center gap-1 rounded-md border px-2 py-1 transition-colors"
+          :class="isLowTime
+            ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
+            : 'border-border bg-background'"
+          aria-label="Time remaining"
+        >
+          <Timer class="h-3.5 w-3.5 shrink-0" />
+          <span class="text-xs font-mono font-bold tabular-nums">{{ formattedTime }}</span>
+        </div>
+
+        <div class="flex items-center gap-1 ml-auto">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 rounded-md text-xs font-bold"
+            :aria-label="`Change font size (current: ${store.fontScale})`"
+            @click="cycleFontScale"
+          >
+            {{ fontLabelMap[store.fontScale] }}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 rounded-md"
+            aria-label="View test instructions"
+            @click="openInstructions"
+          >
+            <Info class="h-4 w-4" />
+          </Button>
+          <Button
+            v-if="store.isActive && !store.isCompleted"
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="End Test"
+            class="h-8 px-2.5 gap-1 text-xs border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/30"
+            @click="openSubmitDialog"
+          >
+            <LogOut class="h-3.5 w-3.5" />
+            <span>End Test</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tablet & Desktop (sm+): single-row header -->
+    <div class="hidden sm:flex h-14 items-center justify-between px-4 gap-2">
       <!-- Left: App Brand -->
       <div class="flex items-center gap-2 shrink-0">
         <div class="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
@@ -60,7 +145,7 @@ const fontLabelMap: Record<FontScale, string> = {
       <!-- Center: Quiz Name -->
       <div class="flex items-center justify-center min-w-0 flex-1">
         <span
-          class="text-sm font-semibold sm:text-base truncate"
+          class="text-base font-semibold truncate"
           :title="store.config.title || 'Quiz'"
         >
           {{ store.config.title || 'Quiz' }}
@@ -68,7 +153,7 @@ const fontLabelMap: Record<FontScale, string> = {
       </div>
 
       <!-- Right: Controls -->
-      <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <!-- Font size toggle: segmented on md+, compact cycle button on smaller screens -->
         <div
           class="hidden md:inline-flex items-center rounded-md border bg-muted/40 p-0.5"
@@ -117,14 +202,14 @@ const fontLabelMap: Record<FontScale, string> = {
         <!-- Timer (only shown during active test) -->
         <div
           v-if="store.isActive && !store.isCompleted"
-          class="flex items-center gap-1 sm:gap-1.5 rounded-md border px-2 sm:px-2.5 py-1.5 transition-colors"
+          class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors"
           :class="isLowTime
             ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
             : 'border-border'"
           aria-label="Time remaining"
         >
-          <Timer class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-          <span class="text-xs sm:text-sm font-mono font-bold tabular-nums">{{ formattedTime }}</span>
+          <Timer class="h-4 w-4 shrink-0" />
+          <span class="text-sm font-mono font-bold tabular-nums">{{ formattedTime }}</span>
         </div>
 
         <!-- End Test button -->
@@ -134,11 +219,11 @@ const fontLabelMap: Record<FontScale, string> = {
           variant="outline"
           size="sm"
           aria-label="End Test"
-          class="h-9 px-2 sm:px-3 gap-1.5 border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/30"
+          class="h-9 px-3 gap-1.5 border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/30"
           @click="openSubmitDialog"
         >
           <LogOut class="h-4 w-4" />
-          <span class="hidden sm:inline">End Test</span>
+          <span>End Test</span>
         </Button>
 
         <!-- Dark Mode Toggle -->

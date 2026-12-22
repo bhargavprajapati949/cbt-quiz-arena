@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useQuizHistoryStore, MAX_NON_FAVORITE_HISTORY } from '@/stores/quizHistory'
+import {
+  MAX_NON_FAVORITE_HISTORY,
+  MAX_SAVED_DRAFTS,
+  createAttemptId,
+  useQuizHistoryStore,
+} from '@/stores/quizHistory'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useCbtEngine } from '@/composables/useCbtEngine'
-import type { HistoryEntry } from '@/types'
+import type { HistoryEntry, InProgressDraft } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -15,7 +20,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { AlertTriangle, Eye, History, RotateCcw, Star, Trash2 } from 'lucide-vue-next'
+import {
+  AlertTriangle,
+  BarChart3,
+  Clock,
+  Eye,
+  History,
+  PauseCircle,
+  Play,
+  RotateCcw,
+  Star,
+  Trash2,
+} from 'lucide-vue-next'
 
 const historyStore = useQuizHistoryStore()
 const sessionStore = useTestSessionStore()
@@ -24,10 +40,46 @@ const { initializeTest } = useCbtEngine()
 
 const showClearDialog = ref(false)
 const pendingDeleteFavorite = ref<HistoryEntry | null>(null)
+const pendingDiscardDraft = ref<InProgressDraft | null>(null)
+
 const entries = computed(() => historyStore.sortedEntries)
+const drafts = computed(() => historyStore.sortedDrafts)
 const hasMixedHistory = computed(
   () => historyStore.favoriteCount > 0 && historyStore.nonFavoriteCount > 0
 )
+
+// Run a lightweight 1-second ticker only while at least one strict-mode draft with a live deadline exists.
+const nowMs = ref<number>(Date.now())
+let draftTicker: number | null = null
+
+const hasLiveStrictDraft = computed(() =>
+  drafts.value.some((d) => !d.config.pauseOnClose && d.hasSeenInstructions && Boolean(d.endsAt))
+)
+
+const stopDraftTicker = () => {
+  if (draftTicker !== null) {
+    clearInterval(draftTicker)
+    draftTicker = null
+  }
+}
+
+watch(
+  hasLiveStrictDraft,
+  (needed) => {
+    stopDraftTicker()
+    if (needed) {
+      nowMs.value = Date.now()
+      draftTicker = window.setInterval(() => {
+        nowMs.value = Date.now()
+      }, 1000)
+    }
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  stopDraftTicker()
+})
 
 const clone = <T>(val: T): T => JSON.parse(JSON.stringify(val)) as T
 
@@ -42,16 +94,144 @@ const formatAttemptDate = (iso: string): string => {
   })
 }
 
+const formatClock = (totalSeconds: number): string => {
+  const safe = Math.max(0, Math.round(totalSeconds))
+  const hours = Math.floor(safe / 3600)
+  const minutes = Math.floor((safe % 3600) / 60)
+  const seconds = safe % 60
+  if (hours > 0) {
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  }
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+const formatDeadline = (endsAt: number): string => {
+  return new Date(endsAt).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+const getDraftRemainingSec = (draft: InProgressDraft): number => {
+  if (!draft.hasSeenInstructions || draft.config.pauseOnClose || !draft.endsAt) {
+    return Math.max(0, draft.timeRemainingSec)
+  }
+  return Math.max(0, Math.round((draft.endsAt - nowMs.value) / 1000))
+}
+
+const isDraftExpired = (draft: InProgressDraft): boolean => {
+  return (
+    draft.hasSeenInstructions &&
+    !draft.config.pauseOnClose &&
+    Boolean(draft.endsAt) &&
+    getDraftRemainingSec(draft) <= 0
+  )
+}
+
 const stripRetrySuffix = (title?: string): string => {
   if (!title) return ''
   return title.trim().replace(/\s*[—-]\s*Retry$/i, '').trim()
 }
 
+// Protect an active unsaved test session if the user dismissed the recovery modal with X and clicks an item here.
+const stashActiveSessionIfAny = () => {
+  if (!sessionStore.isActive || sessionStore.isCompleted) return
+  const id = sessionStore.currentAttemptId || createAttemptId()
+  const isPaused = Boolean(sessionStore.config.pauseOnClose && sessionStore.hasSeenInstructions)
+  const remaining =
+    !sessionStore.config.pauseOnClose && sessionStore.hasSeenInstructions && sessionStore.endsAt
+      ? Math.max(0, Math.round((sessionStore.endsAt - Date.now()) / 1000))
+      : sessionStore.timeRemainingSec
+  historyStore.saveDraft({
+    id,
+    config: sessionStore.config,
+    questions: sessionStore.questions,
+    attempts: sessionStore.attempts,
+    currentIndex: sessionStore.currentIndex,
+    timeRemainingSec: remaining,
+    hasSeenInstructions: sessionStore.hasSeenInstructions,
+    wasPausedOrResumed: sessionStore.wasPausedOrResumed || isPaused,
+    endsAt: sessionStore.config.pauseOnClose ? undefined : sessionStore.endsAt,
+  })
+}
+
+const resumeDraft = (draft: InProgressDraft) => {
+  if (isDraftExpired(draft)) {
+    submitExpiredDraft(draft)
+    return
+  }
+  stashActiveSessionIfAny()
+  const remaining = getDraftRemainingSec(draft)
+  const shouldMarkPaused = Boolean(draft.wasPausedOrResumed || (draft.config.pauseOnClose && draft.hasSeenInstructions))
+
+  sessionStore.currentAttemptId = draft.id
+  sessionStore.isActive = true
+  sessionStore.isCompleted = false
+  sessionStore.hasSeenInstructions = draft.hasSeenInstructions
+  sessionStore.wasPausedOrResumed = shouldMarkPaused
+  // Leave endsAt undefined when pauseOnClose is on so TestView computes a fresh deadline from remaining time.
+  sessionStore.endsAt = draft.config.pauseOnClose ? undefined : draft.endsAt
+  sessionStore.config = clone(draft.config)
+  sessionStore.questions = clone(draft.questions)
+  sessionStore.attempts = clone(draft.attempts)
+  sessionStore.currentIndex = Math.min(draft.currentIndex, Math.max(0, draft.questions.length - 1))
+  sessionStore.timeRemainingSec = remaining
+  sessionStore.isSubmitDialogOpen = false
+  sessionStore.isInstructionsOpen = false
+  historyStore.deleteDraft(draft.id)
+  router.push('/test')
+}
+
+const submitExpiredDraft = (draft: InProgressDraft) => {
+  stashActiveSessionIfAny()
+  sessionStore.currentAttemptId = draft.id
+  sessionStore.isActive = true
+  sessionStore.isCompleted = true
+  sessionStore.hasSeenInstructions = true
+  sessionStore.wasPausedOrResumed = Boolean(draft.wasPausedOrResumed)
+  sessionStore.endsAt = undefined
+  sessionStore.config = clone(draft.config)
+  sessionStore.questions = clone(draft.questions)
+  sessionStore.attempts = clone(draft.attempts)
+  sessionStore.currentIndex = 0
+  sessionStore.timeRemainingSec = 0
+  sessionStore.isSubmitDialogOpen = false
+  sessionStore.isInstructionsOpen = false
+
+  historyStore.saveOrUpdateAttempt({
+    id: draft.id,
+    config: draft.config,
+    questions: draft.questions,
+    attempts: draft.attempts,
+    timeRemainingSec: 0,
+    wasPausedOrResumed: draft.wasPausedOrResumed,
+  })
+  historyStore.deleteDraft(draft.id)
+  router.push('/result')
+}
+
+const requestDiscardDraft = (draft: InProgressDraft) => {
+  if (draft.answeredCount > 0) {
+    pendingDiscardDraft.value = draft
+    return
+  }
+  historyStore.deleteDraft(draft.id)
+}
+
+const confirmDiscardDraft = () => {
+  if (pendingDiscardDraft.value) {
+    historyStore.deleteDraft(pendingDiscardDraft.value.id)
+  }
+  pendingDiscardDraft.value = null
+}
+
 const viewResult = (entry: HistoryEntry) => {
+  stashActiveSessionIfAny()
   sessionStore.currentAttemptId = entry.id
   sessionStore.isActive = true
   sessionStore.isCompleted = true
   sessionStore.hasSeenInstructions = true
+  sessionStore.wasPausedOrResumed = Boolean(entry.wasPausedOrResumed)
   sessionStore.endsAt = undefined
   sessionStore.config = clone(entry.config)
   sessionStore.questions = clone(entry.questions)
@@ -64,6 +244,7 @@ const viewResult = (entry: HistoryEntry) => {
 }
 
 const retakeAttempt = (entry: HistoryEntry) => {
+  stashActiveSessionIfAny()
   const clonedQuestions = clone(entry.questions)
   const cleanTitle = stripRetrySuffix(entry.config.title)
   initializeTest(
@@ -78,6 +259,7 @@ const retakeAttempt = (entry: HistoryEntry) => {
       enableKeyboardShortcuts: entry.config.enableKeyboardShortcuts ?? false,
       shuffleQuestions: entry.config.shuffleQuestions ?? false,
       shuffleOptions: entry.config.shuffleOptions ?? false,
+      pauseOnClose: entry.config.pauseOnClose ?? false,
     }
   )
   router.push('/test')
@@ -111,7 +293,7 @@ const confirmDeleteFavorite = () => {
 
 <template>
   <Card
-    v-if="entries.length > 0"
+    v-if="drafts.length > 0 || entries.length > 0"
     class="mb-6"
   >
     <CardHeader class="pb-3">
@@ -125,11 +307,15 @@ const confirmDeleteFavorite = () => {
             Recent Attempts
           </CardTitle>
           <CardDescription class="mt-1">
-            Last {{ MAX_NON_FAVORITE_HISTORY }} non-favorite attempts are kept automatically on this device. Star important tests to keep them pinned.
+            <template v-if="drafts.length > 0">
+              Saved in-progress tests are kept separately (up to {{ MAX_SAVED_DRAFTS }}).
+            </template>
+            Last {{ MAX_NON_FAVORITE_HISTORY }} non-favorite completed attempts are kept automatically on this device. Star important tests to keep them pinned.
           </CardDescription>
         </div>
 
         <Button
+          v-if="entries.length > 0"
           type="button"
           variant="ghost"
           size="sm"
@@ -143,6 +329,98 @@ const confirmDeleteFavorite = () => {
     </CardHeader>
 
     <CardContent class="space-y-2.5">
+      <!-- Saved In-Progress Drafts -->
+      <div
+        v-for="draft in drafts"
+        :key="`draft-${draft.id}`"
+        class="rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-colors"
+        :class="isDraftExpired(draft)
+          ? 'border-red-300/80 bg-red-50/40 dark:border-red-800/80 dark:bg-red-950/20'
+          : 'border-blue-300/80 bg-blue-50/40 dark:border-blue-800/70 dark:bg-blue-950/20'"
+      >
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span
+              class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+              :class="isDraftExpired(draft)
+                ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
+                : 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'"
+            >
+              <Clock class="h-2.5 w-2.5" />
+              {{ isDraftExpired(draft) ? 'Time Expired' : 'In Progress' }}
+            </span>
+            <p class="text-sm font-semibold text-foreground truncate max-w-full">
+              {{ draft.config.title || 'Quiz' }}
+            </p>
+            <span
+              v-if="draft.config.pauseOnClose && draft.hasSeenInstructions"
+              class="inline-flex items-center gap-1 rounded-full bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 text-[10px] font-medium"
+            >
+              <PauseCircle class="h-2.5 w-2.5" />
+              Paused
+            </span>
+          </div>
+          <div class="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <span class="whitespace-nowrap">Saved {{ formatAttemptDate(draft.savedAt) }} · {{ draft.answeredCount }}/{{ draft.questions.length }} answered</span>
+            <span
+              v-if="isDraftExpired(draft)"
+              class="whitespace-nowrap font-medium text-red-700 dark:text-red-300"
+            >
+              Ended at {{ draft.endsAt ? formatDeadline(draft.endsAt) : '00:00' }}
+            </span>
+            <span
+              v-else-if="!draft.hasSeenInstructions"
+              class="whitespace-nowrap font-medium text-foreground"
+            >
+              Not started · {{ formatClock(draft.timeRemainingSec) }}
+            </span>
+            <span
+              v-else
+              class="whitespace-nowrap"
+            >
+              <strong class="font-mono font-medium text-foreground">{{ formatClock(getDraftRemainingSec(draft)) }}</strong> left
+              <template v-if="!draft.config.pauseOnClose && draft.endsAt">
+                (until {{ formatDeadline(draft.endsAt) }})
+              </template>
+            </span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <Button
+            v-if="isDraftExpired(draft)"
+            type="button"
+            size="sm"
+            class="h-9 sm:h-8 text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white"
+            @click="submitExpiredDraft(draft)"
+          >
+            <BarChart3 class="h-3.5 w-3.5" />
+            Submit &amp; View Result
+          </Button>
+          <Button
+            v-else
+            type="button"
+            size="sm"
+            class="h-9 sm:h-8 text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white"
+            @click="resumeDraft(draft)"
+          >
+            <Play class="h-3.5 w-3.5" />
+            Resume
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="h-9 w-9 sm:h-8 sm:w-8 text-muted-foreground hover:text-destructive ml-auto sm:ml-0"
+            :aria-label="`Discard ${draft.config.title || 'Quiz'} draft`"
+            @click="requestDiscardDraft(draft)"
+          >
+            <Trash2 class="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      <!-- Completed Attempts -->
       <div
         v-for="entry in entries"
         :key="entry.id"
@@ -173,8 +451,16 @@ const confirmDeleteFavorite = () => {
               <span
                 v-if="entry.summary.pendingGrading > 0"
                 class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                :title="`${entry.summary.pendingGrading} written/custom answer${entry.summary.pendingGrading === 1 ? '' : 's'} waiting for manual grading in View Result`"
               >
-                {{ entry.summary.pendingGrading }} pending
+                {{ entry.summary.pendingGrading }} to grade
+              </span>
+              <span
+                v-if="entry.wasPausedOrResumed"
+                class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <PauseCircle class="h-2.5 w-2.5" />
+                Resumed
               </span>
             </div>
             <div class="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
@@ -245,7 +531,10 @@ const confirmDeleteFavorite = () => {
             All <strong>{{ historyStore.favoriteCount }}</strong> saved attempt(s) are starred. Deleting all will permanently remove your favorites from this browser.
           </template>
           <template v-else>
-            This will permanently delete all <strong>{{ historyStore.nonFavoriteCount }}</strong> saved attempt(s) from this browser.
+            This will permanently delete all <strong>{{ historyStore.nonFavoriteCount }}</strong> completed attempt(s) from this browser.
+          </template>
+          <template v-if="drafts.length > 0">
+            Your in-progress draft(s) will not be deleted.
           </template>
         </DialogDescription>
       </DialogHeader>
@@ -332,6 +621,41 @@ const confirmDeleteFavorite = () => {
           @click="confirmDeleteFavorite"
         >
           Delete Attempt
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+
+  <Dialog
+    :open="Boolean(pendingDiscardDraft)"
+    @update:open="(val: boolean) => { if (!val) pendingDiscardDraft = null }"
+  >
+    <DialogContent class="sm:max-w-md max-w-[calc(100vw-2rem)] rounded-lg">
+      <DialogHeader>
+        <DialogTitle class="flex items-center gap-2">
+          <AlertTriangle class="h-5 w-5 text-amber-500 shrink-0" />
+          Discard In-Progress Test?
+        </DialogTitle>
+        <DialogDescription>
+          You have answered <strong>{{ pendingDiscardDraft?.answeredCount }}</strong> question(s) in <strong>{{ pendingDiscardDraft?.config.title || 'Quiz' }}</strong>. Discarding will permanently remove this saved progress.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter class="flex-col sm:flex-row gap-2 pt-2">
+        <Button
+          type="button"
+          variant="outline"
+          class="w-full sm:w-auto"
+          @click="pendingDiscardDraft = null"
+        >
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          class="w-full sm:w-auto"
+          @click="confirmDiscardDraft"
+        >
+          Discard Draft
         </Button>
       </DialogFooter>
     </DialogContent>

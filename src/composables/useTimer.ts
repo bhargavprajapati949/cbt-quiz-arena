@@ -4,6 +4,10 @@ import { createAttemptId, useQuizHistoryStore } from '../stores/quizHistory';
 import { useCbtEngine } from './useCbtEngine';
 import { useRouter } from 'vue-router';
 
+// Module-level boot marker so reopening a closed tab with pauseOnClose enabled
+// restores timeRemainingSec once, while tab switches in an open tab keep using endsAt.
+let hasBootedThisPageLoad = false;
+
 export function useTimer() {
   const store = useTestSessionStore();
   const historyStore = useQuizHistoryStore();
@@ -53,6 +57,13 @@ export function useTimer() {
       return;
     }
 
+    if (!hasBootedThisPageLoad && store.config.pauseOnClose && store.endsAt) {
+      // Fresh page load after tab close/crash: ignore stale wall-clock deadline.
+      store.endsAt = Date.now() + Math.max(0, store.timeRemainingSec) * 1000;
+      store.wasPausedOrResumed = true;
+    }
+    hasBootedThisPageLoad = true;
+
     syncRemainingTime();
     if (store.isCompleted) return;
 
@@ -84,6 +95,7 @@ export function useTimer() {
       questions: store.questions,
       attempts: store.attempts,
       timeRemainingSec: store.timeRemainingSec,
+      wasPausedOrResumed: store.wasPausedOrResumed,
     });
     router.push('/result');
   };
