@@ -49,6 +49,7 @@ export interface SessionConfig {
 
 // 5. Pinia State Model
 export interface SessionState {
+  currentAttemptId: string | null;
   isActive: boolean;
   isCompleted: boolean;
   hasSeenInstructions: boolean;
@@ -69,4 +70,28 @@ export interface ExportedResultPayload {
   config: SessionConfig;
   questions: RawQuestion[];
   attempts: Record<string | number, AttemptRecord>;
+}
+
+// 7. Local Quiz History Entry
+export interface HistorySummary {
+  total: number;
+  maxMarks: number;
+  scorePct: number;
+  correct: number;
+  incorrect: number;
+  unattempted: number;
+  subjective: number;
+  pendingGrading: number;
+  accuracyPct: number | null;
+}
+
+export interface HistoryEntry {
+  id: string;
+  completedAt: string; // ISO string
+  isFavorite: boolean;
+  config: SessionConfig;
+  questions: RawQuestion[];
+  attempts: Record<string | number, AttemptRecord>;
+  timeRemainingSec: number;
+  summary: HistorySummary;
 }

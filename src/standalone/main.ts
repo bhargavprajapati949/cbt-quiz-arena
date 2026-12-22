@@ -5,6 +5,10 @@ import { useTestSessionStore } from '@/stores/testSession'
 import type { ExportedResultPayload } from '@/types'
 import '@/style.css'
 
+// Capture the pristine pre-mount HTML before Pinia/Vue mutates the DOM, so
+// standalone re-export produces a clean offline file with updated manual grades.
+const pristineHtml = `<!doctype html>\n${document.documentElement.outerHTML}`
+
 let exportedAt: string | undefined
 
 const pinia = createPinia()
@@ -22,11 +26,12 @@ if (dataEl?.textContent) {
   }
 }
 
-const app = createApp(StandaloneApp, { exportedAt })
+const app = createApp(StandaloneApp, { exportedAt, pristineHtml })
 app.use(pinia)
 
 if (initialPayload) {
   const store = useTestSessionStore()
+  store.currentAttemptId = null
   store.isActive = true
   store.isCompleted = true
   store.config = initialPayload.config ?? { duration: 0, enableNegativeMarking: false }

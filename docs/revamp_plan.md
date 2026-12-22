@@ -2,7 +2,7 @@
 
 > **Purpose:** Single source of truth and stage-wise implementation tracker for the SEO, UI/UX, Accessibility, CBT Parity, and Product Architecture revamp of CBT Quiz Arena.
 >
-> **Status:** Stage 1 & Stage 2 complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Ready for Stage 3.
+> **Status:** Stage 1, Stage 2 & Stage 3 complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Stage 4 ready to pick next; Stage 5 holds Future Backlog.
 
 ---
 
@@ -29,11 +29,12 @@ These rules mirror the **functionality** (not visual styling) of the official GS
   - Included: **Font Size toggle (`A-` / `A` / `A+`)** and **silent per-question time tracking (`timeSpentSec`)** displayed on Result Page and in exported `.md` summary.
 - **Collapsible `Advanced Settings` under `Test Configuration` (default collapsed):**
   - Primary visible controls: `Test Name (optional)`, `Duration (minutes)`, `Enable Negative Marking (-0.25)`, and `Start Test`.
-  - Under collapsed **`▸ Advanced Settings`** (with small badge when any option differs from default):
+  - Under collapsed **`▸ Advanced Settings`** (with small badge when any option differs from default, and an `(i)` tooltip / mobile tap-to-expand description on each setting):
     - `Allow custom "Other" answer on MCQs` — **default: `true` (ON)**
     - `Enable Keyboard Shortcuts` — **default: `false` (OFF)** *(so exam candidates don't build habits that don't exist in the real GSSSB/GPSSB portal)*
     - `Shuffle Questions` — **default: `false` (OFF)**
     - `Shuffle Options` — **default: `false` (OFF)**
+    - `Pause timer if tab is closed / crashed` — **default: `false` (OFF)** *(strict continuous wall-clock by default; when ON, reopening after closing/crashing preserves exact remaining time without adding a Pause button inside `/test`)*
 - **AI Prompt UX (universal, zero restrictions):**
   - Do **not** restrict users with language dropdowns or feature checkboxes.
   - Keep **one universal, copy-pasteable Output Format Prompt** designed to be appended right after whatever the user asks the AI (any topic, any language, any difficulty, any count), including optional `explanation` and `topic` fields.
@@ -44,7 +45,7 @@ These rules mirror the **functionality** (not visual styling) of the official GS
 - **Standalone HTML enhancements:**
   - **Re-download updated HTML** after editing manual subjective grades offline → included in **Stage 3**.
   - **Retake Wrong / Full Quiz from live app** → included in **Stage 3**.
-  - **Retake from standalone HTML via redirect to live app with preloaded quiz** → deferred to **Stage 4 (Future Backlog)**.
+  - **Retake from standalone HTML via redirect to live app with preloaded quiz** → deferred to **Stage 5 (Future Backlog)**.
 - **Negative marking default:**
   - `Enable Negative Marking (-0.25)` is **enabled (`true`) by default** on Home `Test Configuration`.
 - **Non-technical, subject-agnostic copy:**
@@ -89,6 +90,8 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 - `config.enableKeyboardShortcuts?: boolean` *(default `false`)*
 - `config.shuffleQuestions?: boolean` *(default `false`)*
 - `config.shuffleOptions?: boolean` *(default `false`)*
+- `config.pauseOnClose?: boolean` *(default `false` — when `true`, preserves `timeRemainingSec` across tab close/crash)*
+- `wasPausedOrResumed?: boolean` *(optional flag powering a subtle notice tag on Result Page and AI `.md` summary when an attempt was paused/resumed)*
 
 ---
 
@@ -227,33 +230,59 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 **Goal:** Turn every completed quiz into a complete study & improvement loop.
 
 #### 3A. Richer Result Page & Exports
-- [ ] Display **Score %**, **MCQ Accuracy %**, and **Total Time Spent** cards on `ResultReport.vue` (reusing calculations already in `exportAiReport.ts`).
-- [ ] Display **per-question time taken** (`timeSpentSec`, e.g. `42s` or `1m 18s`) as a subtle badge on each review card in `ResultReport.vue`.
-- [ ] Include **per-question time taken** in `src/lib/exportAiReport.ts` (`.md` summary & Copy for AI) so the AI can spot slow topics too.
-- [ ] Display optional **`explanation`** block under each question on `ResultReport.vue` (and include in PDF/HTML/AI exports).
-- [ ] Add **topic-wise accuracy breakdown** when questions include `topic`.
-- [ ] Add **`Marked for Review` filter** pill alongside Correct/Incorrect/Unattempted/Subjective.
+- [x] Display **Score %**, **MCQ Accuracy %**, and **Total Time Spent** cards on `ResultReport.vue` (reusing calculations already in `exportAiReport.ts`).
+- [x] Display **per-question time taken** (`timeSpentSec`, e.g. `42s` or `1m 18s`) as a subtle badge on each review card in `ResultReport.vue`.
+- [x] Include **per-question time taken** in `src/lib/exportAiReport.ts` (`.md` summary & Copy for AI) so the AI can spot slow topics too.
+- [x] Display optional **`explanation`** block under each question on `ResultReport.vue` (and include in PDF/HTML/AI exports).
+- [x] Add **topic-wise accuracy breakdown** when questions include `topic`.
+- [x] Add **`Marked for Review` filter** pill alongside Correct/Incorrect/Unattempted/Subjective.
 
 #### 3B. Standalone HTML Re-Download (Updated Manual Grades)
-- [ ] Capture the **pristine pre-mount HTML** in `src/standalone/main.ts` before `app.mount('#app')` runs.
-- [ ] Enable **"Save Updated HTML"** inside `ExportResultMenu.vue` in standalone mode, re-injecting the latest `ExportedResultPayload` (including edited `manualScore`, `timeSpentSec`, `isDarkMode`, `exportedAt`) into `#quiz-result-data` and downloading a fresh `.html` file (zero template bloat!).
+- [x] Capture the **pristine pre-mount HTML** in `src/standalone/main.ts` before `app.mount('#app')` runs.
+- [x] Enable **"Save Updated HTML"** inside `ExportResultMenu.vue` in standalone mode, re-injecting the latest `ExportedResultPayload` (including edited `manualScore`, `timeSpentSec`, `isDarkMode`, `exportedAt`) into `#quiz-result-data` and downloading a fresh `.html` file (zero template bloat!).
 
 #### 3C. Retake Full Quiz & Retake Wrong / Unattempted (Live App)
-- [ ] Add **"Retry Incorrect & Skipped"** and **"Retake Full Quiz"** buttons on the live Result Page (reusing quiz config, appending `— Retry` to title, scaling default duration proportionally).
+- [x] Add **"Retry Incorrect & Skipped"** and **"Retake Full Quiz"** buttons on the live Result Page (reusing quiz config, appending `— Retry` to title, scaling default duration proportionally).
 
 #### 3D. Local Quiz History (`Recent Attempts`)
-- [ ] Persist the last **20 non-favorite completed attempts** (newest first) in `localStorage` with graceful `QuotaExceededError` pruning (auto-drop oldest **non-favorite** entries first; never auto-delete favorites).
-- [ ] Support **Favorite / Star** toggle (`isFavorite?: boolean`) so important attempts stay pinned until manually deleted.
-- [ ] Auto-save a completed attempt into history on test submission (and update its stored `manualScore` when Quick Graded on the Result Page).
-- [ ] Render a compact **`Recent Attempts`** section on Home (only shown when ≥1 attempt exists) with Test Name, Date, Score / Accuracy, `Favorite`, `View Result`, `Retake`, per-item `Delete`, and `Clear History` (defaults to non-favorites, explicit confirmation before deleting favorites).
+- [x] Persist the last **20 non-favorite completed attempts** (newest first) in `localStorage` with graceful `QuotaExceededError` pruning (auto-drop oldest **non-favorite** entries first; never auto-delete favorites).
+- [x] Support **Favorite / Star** toggle (`isFavorite?: boolean`) so important attempts stay pinned until manually deleted.
+- [x] Auto-save a completed attempt into history on test submission (and update its stored `manualScore` when Quick Graded on the Result Page).
+- [x] Render a compact **`Recent Attempts`** section on Home (only shown when ≥1 attempt exists) with Test Name, Date, Score / Accuracy, `Favorite`, `View Result`, `Retake`, per-item `Delete`, and `Clear History` (defaults to non-favorites, explicit confirmation before deleting favorites).
 
 ---
 
-### Stage 4 — Future Backlog (Deferred)
+### Stage 4 — Next Up: Multi-Test Resume, i18n, Flexibility & Visual Polish (P3)
+
+**Goal:** Improve mid-test recovery without losing progress, broaden accessibility/language reach, and polish remaining minor mobile QA items.
+
+#### 4A. Mid-Test Recovery, "Resume Later" & Advanced Settings Tooltips
+- [ ] Add **5th Advanced Setting: `Pause timer if tab is closed / crashed`** (`config.pauseOnClose`, **default: `false` / OFF**):
+  - **When `OFF` (default — Strict Exam Clock):** `endsAt` keeps counting in real wall-clock time even when the tab is closed or saved via `Resume Later`. On reopen, modal displays live countdown from `endsAt - Date.now()` with a note *"(Timer keeps running until HH:MM)"*; if expired (`<= 0`), shows **"Time Expired"** with **"Submit & View Result"** and **"Discard"** instead of **"Resume Test"**.
+  - **When `ON` (Crash-Safe / Pause-on-Close):** While the tab stays open (active or backgrounded), `endsAt` still runs accurately with zero drift. When the tab is closed, crashes, or device dies, reopening ignores the stale `endsAt` and restores `store.timeRemainingSec` (persisted every second, accurate to ~1s without relying on fragile `beforeunload`/`pagehide`); a fresh `endsAt` starts when clicking **`Resume Test`**. Modal notes *"(Timer paused when tab closed)"*.
+  - Keep **no Pause button** inside `/test` itself (preserving GSSSB/GPSSB exam-screen parity).
+- [ ] Fix **stale timer display on `In-Progress Session Detected` modal** (`src/views/HomeView.vue`): compute remaining time live from `store.endsAt - Date.now()` when `pauseOnClose` is `false` (and from `store.timeRemainingSec` when `pauseOnClose` is `true`).
+- [ ] Add **3-option recovery modal** (`Resume Test`, `Resume Later`, `Discard & Start New`) when an active session is detected on Home.
+- [ ] Support **`In Progress` entries inside `Recent Attempts`** (`src/stores/quizHistory.ts` / `RecentAttempts.vue`):
+  - Store saved in-progress attempts separately from completed attempts (e.g., `status: 'in-progress' | 'completed'` or a dedicated `savedSessions` list, capped at e.g. 5 active drafts) so clicking **`View Result`**, **`Retake`**, or starting a new quiz never silently overwrites a saved mid-test session.
+  - Display a distinct **`In Progress`** pill, `answered / total`, and remaining time (live deadline note if strict, or *"Paused"* badge if `pauseOnClose` is `true`), with **`Resume`** and **`Discard`** actions (no score/accuracy until submitted).
+  - Track `wasPausedOrResumed?: boolean` and show a subtle **`Resumed (Paused)`** / **`Timer Paused`** badge on the **Result Page** and in the exported **AI `.md` summary** whenever an attempt was resumed after closing/pausing.
+- [ ] Add **info `(i)` tooltips to all 5 `Advanced Settings`** on Home (`HomeView.vue`): explain each option clearly in plain non-technical language using an accessible hover + mobile tap-to-expand inline note (matching the `ExportResultMenu.vue` `(i)` pattern so nothing clips on 375px screens).
+
+#### 4B. Multi-Language Support & Optional Schema / Storage Enhancements
+- [ ] **Full Multi-Language Support (i18n):** Translate UI chrome, `InstructionsDialog`, and prompts (English, Gujarati, Hindi, etc.).
+- [ ] **Optional quiz-level custom marking weights** (`marksPerQuestion` / `negativeMarks`) if needed beyond `+1 / -0.25`.
+- [ ] **Optional IndexedDB migration** if users store 100+ large SVG/image quizzes in history.
+
+#### 4C. Minor Visual Polish (from Live QA)
+- [ ] Improve **mobile `/#/test` header layout (375px)** so long quiz titles don't truncate down to `"Stage..."` (e.g., two-row compact header on `< sm` or hide/relocate secondary title cleanly).
+- [ ] Tighten **mobile `Submit Test?` summary cards (375px)** so `"Not Answered"` and `"Marked (No Answer)"` don't wrap awkwardly onto two lines (compact copy/sizing/padding).
+
+---
+
+### Stage 5 — Future Backlog
+
 - [ ] **Standalone HTML → Live App "Retake Quiz" redirect:** Redirect from an offline saved `.html` file to the live app URL with the quiz preloaded (via compressed URL hash payload for small/medium quizzes or `postMessage` / fallback `.json` download for large SVG-heavy quizzes).
-- [ ] **Full Multi-Language Support (i18n):** Translate UI, `Instructions` modal, and prompts (English, Gujarati, Hindi, etc.).
-- [ ] Optional quiz-level custom marking weights (`marksPerQuestion` / `negativeMarks`) if needed beyond `+1 / -0.25`.
-- [ ] Optional IndexedDB migration if users store 100+ large SVG/image quizzes in history.
 
 ---
 
@@ -293,3 +322,7 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 | 2026-12-21 | Completed **Stage 1** (1A–1D): installed `@tailwindcss/typography`, removed `@lucide/vue` & `radix-vue`, resized favicon to 38 KB real PNG & removed unused template assets, implemented single `Mark for Review & Next` + `Previous` + GSSSB Action Bar alignment + auto-shown English `InstructionsDialog` (timer waits on initial open) + wall-clock `endsAt` timer + silent `timeSpentSec` tracking + font-size toggle + optional keyboard shortcuts + deep per-question validator + dark-mode/mobile/a11y fixes + `Exit to Home` confirmation. Verified live on Chrome (Desktop + Mobile, Light + Dark) and fixed 4 minor follow-up polish items (`Paste JSON` tab padding, mobile `SheetContent` focus target, `(i)` hover+click race, `Mark` wording on last question). |
 | 2026-12-21 | Completed **Stage 2** (2A–2C): redesigned Home hero + 3-step How It Works + FAQ `<details>` accordion; added auto-scroll/highlight to `Test Configuration`, collapsible `Advanced Settings` (Other ON, Shortcuts OFF, Shuffle Questions/Options OFF with Fisher-Yates & answer-key remap), GitHub `blob/` → `raw` auto-convert in `useRemoteQuiz`/`LinkQuizInput`, enriched `Paste JSON` placeholder, universal unrestricted AI Output Format Prompt with quick-open links (`ChatGPT`, `Gemini`, `Claude`), full SEO metadata (`canonical`, `og:image` 1200×630 JPG, `twitter:*`, JSON-LD `WebApplication` + `FAQPage`, `<noscript>`, `robots.txt`, `sitemap.xml`, dynamic route titles), `vite-plugin-pwa` (37 precached assets incl. `result-template.html`), and refreshed `README.md`. Verified live on Chrome with 0 console errors, 0 warnings, 59/59 200 OK requests, and 0 overflow on Desktop & Mobile. |
 | 2026-12-21 | Stage 2 follow-up polish: enabled **Negative Marking (-0.25) by default**, raised Universal Format Template scroll height to `max-h-[480px]`, removed `"PWA"` jargon across user-facing copy/SEO/OG image, broadened `og-image.jpg` (`Works Offline`, `Any Subject & Language`, `AI Feedback Loop`) and metadata beyond Math & Gujarati, and updated sharing FAQ (share `.json` file / paste text first; JSONBin/npoint/GitHub for links). |
+| 2026-12-22 | Completed **Stage 3** (3A–3D): added `Score %`, `MCQ Accuracy %`, and `Time Spent` KPI cards, `Topic-wise Accuracy Breakdown`, per-question `timeSpentSec` / `topic` / `Marked` badges, sanitized `explanation` blocks, composable `Marked for Review` filter, `Retry Incorrect & Skipped` & `Retake Full Quiz` actions, AI `.md` Topic Breakdown + `Time Spent` + `Explanation`, standalone pre-mount HTML capture + `Save Updated HTML` offline re-export (with `data:,` icon eliminating `/favicon.ico` 404), and `quizHistory` Pinia store (20 non-favorite rolling cap, `QuotaExceededError` pruning, Favorite star exemption, Quick Grade sync, `RecentAttempts` card with delete confirmation for favorites). Verified via `type-check`, `lint`, `build`, 20/20 unit assertions, and live Chrome QA (Desktop + Mobile, Light + Dark). |
+| 2026-12-22 | Stage 3 follow-up modal polish: stacked 3-button mixed-history **Clear Recent Attempts?** footer vertically in `RecentAttempts.vue` (fixing overflow), added `sm:flex-wrap` + `gap-2` in `DialogFooter.vue`, removed `sm:gap-0` override on `HomeView.vue` Resume dialog, and added mobile margins/rounding to `InstructionsDialog.vue`. Verified live in Chrome (Desktop 1280×800 & Mobile 375×812). |
+| 2026-12-22 | Restructured roadmap: added **4A** (*Mid-Test Recovery, stale `endsAt` modal timer fix & "Resume Later" in Recent Attempts*), kept **4B** (i18n, custom marking weights, IndexedDB), added **4C** (mobile Test header & Submit card polish), and moved **Standalone HTML → Live App Retake redirect** to **Stage 5 — Future Backlog**. |
+| 2026-12-22 | Finalized **4A** plan: added 5th Advanced Setting **`Pause timer if tab is closed / crashed`** (default **`false` / OFF** for strict continuous exam timing; when ON, restores persisted `timeRemainingSec` on reopen with zero Pause button inside `/test`), added subtle paused/resumed badge on Home `Recent Attempts` / Result Page / AI `.md` summary, and added accessible `(i)` hover+tap tooltips explaining all 5 Advanced Settings in plain language. |

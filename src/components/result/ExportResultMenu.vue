@@ -169,7 +169,6 @@ onUnmounted(() => {
       </button>
 
       <button
-        v-if="!standalone"
         type="button"
         role="menuitem"
         :disabled="isExportingHtml"
@@ -179,10 +178,16 @@ onUnmounted(() => {
         <FileDown class="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <div class="font-medium leading-tight">
-            {{ isExportingHtml ? 'Exporting HTML...' : 'Download HTML' }}
+            {{
+              isExportingHtml
+                ? 'Exporting HTML...'
+                : standalone
+                  ? 'Save Updated HTML'
+                  : 'Download HTML'
+            }}
           </div>
           <div class="text-xs text-muted-foreground mt-0.5">
-            Interactive offline review file
+            {{ standalone ? 'Save updated grades offline' : 'Interactive offline review file' }}
           </div>
         </div>
       </button>

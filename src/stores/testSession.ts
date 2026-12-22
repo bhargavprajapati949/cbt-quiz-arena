@@ -45,6 +45,7 @@ const createDefaultConfig = (): SessionConfig => ({
 });
 
 export const useTestSessionStore = defineStore('testSession', () => {
+  const currentAttemptId = ref<string | null>(null);
   const isActive = ref<boolean>(false);
   const isCompleted = ref<boolean>(false);
   const hasSeenInstructions = ref<boolean>(false);
@@ -128,6 +129,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
   });
 
   const clearSession = () => {
+    currentAttemptId.value = null;
     isActive.value = false;
     isCompleted.value = false;
     hasSeenInstructions.value = false;
@@ -143,6 +145,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
   };
 
   return {
+    currentAttemptId,
     isActive,
     isCompleted,
     hasSeenInstructions,

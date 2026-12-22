@@ -1,0 +1,298 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import type { AttemptRecord, HistoryEntry, HistorySummary, RawQuestion, SessionConfig } from '@/types'
+import { computeScoringResult } from '@/lib/resultAnalytics'
+
+export const HISTORY_STORAGE_KEY = 'quizHistory'
+export const MAX_NON_FAVORITE_HISTORY = 20
+
+export interface SaveHistoryResult {
+  saved: boolean
+  prunedCount: number
+  error?: string
+}
+
+export interface SaveAttemptInput {
+  id: string
+  config: SessionConfig
+  questions: RawQuestion[]
+  attempts: Record<string | number, AttemptRecord>
+  timeRemainingSec: number
+  completedAt?: string
+  manualScores?: Record<string | number, number | undefined>
+}
+
+const cloneValue = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+const isQuotaError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) return false
+  if (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+    return true
+  }
+  return /quota/i.test(error.message)
+}
+
+const readStoredEntries = (): HistoryEntry[] => {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (item): item is HistoryEntry =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof item.id === 'string' &&
+        typeof item.completedAt === 'string' &&
+        Array.isArray(item.questions) &&
+        typeof item.attempts === 'object' &&
+        item.attempts !== null &&
+        typeof item.config === 'object' &&
+        item.config !== null &&
+        typeof item.summary === 'object' &&
+        item.summary !== null
+    ).map((item) => ({
+      ...item,
+      isFavorite: Boolean(item.isFavorite),
+    }))
+  } catch {
+    return []
+  }
+}
+
+const buildHistorySummary = (
+  questions: RawQuestion[],
+  attempts: Record<string | number, AttemptRecord>,
+  enableNegativeMarking: boolean,
+  manualScores?: Record<string | number, number | undefined>
+): HistorySummary => {
+  const scoring = computeScoringResult(questions, attempts, enableNegativeMarking, manualScores)
+  return {
+    total: scoring.total,
+    maxMarks: scoring.maxMarks,
+    scorePct: scoring.scorePct,
+    correct: scoring.correct,
+    incorrect: scoring.incorrect,
+    unattempted: scoring.unattempted,
+    subjective: scoring.subjective,
+    pendingGrading: scoring.pendingGrading,
+    accuracyPct: scoring.accuracyPct,
+  }
+}
+
+/**
+ * Drops the oldest non-favorite entry in-place. Returns true if an entry was removed.
+ */
+const dropOldestNonFavorite = (list: HistoryEntry[]): boolean => {
+  let oldestIdx = -1
+  let oldestTime = Infinity
+
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].isFavorite) continue
+    const t = new Date(list[i].completedAt).getTime()
+    const safeT = Number.isNaN(t) ? 0 : t
+    if (safeT <= oldestTime) {
+      oldestTime = safeT
+      oldestIdx = i
+    }
+  }
+
+  if (oldestIdx === -1) return false
+  list.splice(oldestIdx, 1)
+  return true
+}
+
+const enforceNonFavoriteCap = (list: HistoryEntry[]): number => {
+  let pruned = 0
+  while (list.filter((e) => !e.isFavorite).length > MAX_NON_FAVORITE_HISTORY) {
+    if (!dropOldestNonFavorite(list)) break
+    pruned++
+  }
+  return pruned
+}
+
+export const createAttemptId = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `attempt_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+}
+
+export const useQuizHistoryStore = defineStore('quizHistory', () => {
+  const entries = ref<HistoryEntry[]>(readStoredEntries())
+  const lastSaveError = ref<string | null>(null)
+
+  const sortedEntries = computed<HistoryEntry[]>(() => {
+    return [...entries.value].sort((a, b) => {
+      if (a.isFavorite !== b.isFavorite) {
+        return a.isFavorite ? -1 : 1
+      }
+      const timeA = new Date(a.completedAt).getTime()
+      const timeB = new Date(b.completedAt).getTime()
+      return (Number.isNaN(timeB) ? 0 : timeB) - (Number.isNaN(timeA) ? 0 : timeA)
+    })
+  })
+
+  const nonFavoriteCount = computed(() => entries.value.filter((e) => !e.isFavorite).length)
+  const favoriteCount = computed(() => entries.value.filter((e) => e.isFavorite).length)
+
+  const persistList = (candidate: HistoryEntry[], protectedId?: string): SaveHistoryResult => {
+    let prunedCount = enforceNonFavoriteCap(candidate)
+
+    while (true) {
+      try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(candidate))
+        entries.value = candidate
+        lastSaveError.value = null
+        return { saved: true, prunedCount }
+      } catch (error) {
+        if (!isQuotaError(error)) {
+          const message = 'Unable to save test history in this browser.'
+          lastSaveError.value = message
+          return { saved: false, prunedCount, error: message }
+        }
+
+        // Only auto-prune oldest non-favorite entries (never auto-delete favorites).
+        let oldestIdx = -1
+        let oldestTime = Infinity
+        for (let i = 0; i < candidate.length; i++) {
+          const item = candidate[i]
+          if (item.isFavorite || item.id === protectedId) continue
+          const t = new Date(item.completedAt).getTime()
+          const safeT = Number.isNaN(t) ? 0 : t
+          if (safeT <= oldestTime) {
+            oldestTime = safeT
+            oldestIdx = i
+          }
+        }
+
+        if (oldestIdx === -1) {
+          const message =
+            'Browser storage is full, so this attempt could not be saved to Recent Attempts. Delete older attempts or export HTML to keep a copy.'
+          lastSaveError.value = message
+          return { saved: false, prunedCount, error: message }
+        }
+
+        candidate.splice(oldestIdx, 1)
+        prunedCount++
+      }
+    }
+  }
+
+  const saveOrUpdateAttempt = (input: SaveAttemptInput): SaveHistoryResult => {
+    const candidate = cloneValue(entries.value)
+    const clonedConfig = cloneValue(input.config)
+    const clonedQuestions = cloneValue(input.questions)
+    const clonedAttempts = cloneValue(input.attempts)
+    const summary = buildHistorySummary(
+      clonedQuestions,
+      clonedAttempts,
+      clonedConfig.enableNegativeMarking,
+      input.manualScores
+    )
+
+    const existingIdx = candidate.findIndex((e) => e.id === input.id)
+    if (existingIdx !== -1) {
+      const existing = candidate[existingIdx]
+      candidate[existingIdx] = {
+        ...existing,
+        config: clonedConfig,
+        questions: clonedQuestions,
+        attempts: clonedAttempts,
+        timeRemainingSec: input.timeRemainingSec,
+        summary,
+      }
+    } else {
+      const newEntry: HistoryEntry = {
+        id: input.id,
+        completedAt: input.completedAt ?? new Date().toISOString(),
+        isFavorite: false,
+        config: clonedConfig,
+        questions: clonedQuestions,
+        attempts: clonedAttempts,
+        timeRemainingSec: input.timeRemainingSec,
+        summary,
+      }
+      candidate.unshift(newEntry)
+    }
+
+    return persistList(candidate, input.id)
+  }
+
+  const updateAttemptManualScores = (
+    id: string,
+    attempts: Record<string | number, AttemptRecord>,
+    enableNegativeMarking: boolean,
+    questions: RawQuestion[]
+  ): SaveHistoryResult => {
+    const candidate = cloneValue(entries.value)
+    const idx = candidate.findIndex((e) => e.id === id)
+    if (idx === -1) {
+      return { saved: false, prunedCount: 0 }
+    }
+    const clonedAttempts = cloneValue(attempts)
+    candidate[idx] = {
+      ...candidate[idx],
+      attempts: clonedAttempts,
+      summary: buildHistorySummary(questions, clonedAttempts, enableNegativeMarking),
+    }
+    return persistList(candidate, id)
+  }
+
+  const toggleFavorite = (id: string): void => {
+    const candidate = cloneValue(entries.value)
+    const idx = candidate.findIndex((e) => e.id === id)
+    if (idx === -1) return
+    candidate[idx] = {
+      ...candidate[idx],
+      isFavorite: !candidate[idx].isFavorite,
+    }
+    // Persist directly without pruning when toggling off so un-starred items don't vanish abruptly.
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(candidate))
+      entries.value = candidate
+      lastSaveError.value = null
+    } catch {
+      lastSaveError.value = 'Unable to update favorite status in browser storage.'
+    }
+  }
+
+  const deleteEntry = (id: string): void => {
+    const candidate = cloneValue(entries.value).filter((e) => e.id !== id)
+    persistList(candidate)
+  }
+
+  const clearNonFavorites = (): void => {
+    const candidate = cloneValue(entries.value).filter((e) => e.isFavorite)
+    persistList(candidate)
+  }
+
+  const clearAll = (): void => {
+    entries.value = []
+    lastSaveError.value = null
+    try {
+      localStorage.removeItem(HISTORY_STORAGE_KEY)
+    } catch {
+      // Ignore storage removal errors
+    }
+  }
+
+  const getEntryById = (id: string): HistoryEntry | undefined => {
+    return entries.value.find((e) => e.id === id)
+  }
+
+  return {
+    entries,
+    sortedEntries,
+    nonFavoriteCount,
+    favoriteCount,
+    lastSaveError,
+    saveOrUpdateAttempt,
+    updateAttemptManualScores,
+    toggleFavorite,
+    deleteEntry,
+    clearNonFavorites,
+    clearAll,
+    getEntryById,
+  }
+})

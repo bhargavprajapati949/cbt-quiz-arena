@@ -1,10 +1,12 @@
 import { ref, onUnmounted } from 'vue';
 import { useTestSessionStore } from '../stores/testSession';
+import { createAttemptId, useQuizHistoryStore } from '../stores/quizHistory';
 import { useCbtEngine } from './useCbtEngine';
 import { useRouter } from 'vue-router';
 
 export function useTimer() {
   const store = useTestSessionStore();
+  const historyStore = useQuizHistoryStore();
   const { stopQuestionTimer } = useCbtEngine();
   const router = useRouter();
   const timer = ref<number | null>(null);
@@ -73,6 +75,16 @@ export function useTimer() {
     stopTimer();
     store.isCompleted = true;
     store.endsAt = undefined;
+    if (!store.currentAttemptId) {
+      store.currentAttemptId = createAttemptId();
+    }
+    historyStore.saveOrUpdateAttempt({
+      id: store.currentAttemptId,
+      config: store.config,
+      questions: store.questions,
+      attempts: store.attempts,
+      timeRemainingSec: store.timeRemainingSec,
+    });
     router.push('/result');
   };
 

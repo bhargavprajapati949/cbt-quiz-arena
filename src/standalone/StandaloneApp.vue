@@ -3,6 +3,7 @@ import ResultReport from '@/components/result/ResultReport.vue'
 
 defineProps<{
   exportedAt?: string
+  pristineHtml?: string
 }>()
 </script>
 
@@ -10,5 +11,6 @@ defineProps<{
   <ResultReport
     standalone
     :exported-at="exportedAt"
+    :pristine-html="pristineHtml"
   />
 </template>

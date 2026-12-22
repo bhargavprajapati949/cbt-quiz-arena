@@ -1,5 +1,6 @@
 import { computed } from 'vue';
 import { useTestSessionStore } from '../stores/testSession';
+import { createAttemptId } from '../stores/quizHistory';
 import { QuestionStatus, type QuizConfig, type AttemptRecord, type SessionConfig, type RawQuestion } from '../types';
 
 const shuffleArray = <T>(items: T[]): T[] => {
@@ -180,6 +181,7 @@ export function useCbtEngine() {
     extraConfig?: Partial<Pick<SessionConfig, 'allowOtherOption' | 'enableKeyboardShortcuts' | 'shuffleQuestions' | 'shuffleOptions'>>
   ) => {
     stopQuestionTimer();
+    store.currentAttemptId = createAttemptId();
     store.isActive = true;
     store.isCompleted = false;
     store.hasSeenInstructions = false;

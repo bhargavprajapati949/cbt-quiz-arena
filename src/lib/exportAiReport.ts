@@ -3,6 +3,8 @@ import { buildResultFileBaseName } from '@/lib/resultFilename'
 import {
   buildQuestionReviews,
   computeScoringResult,
+  computeTopicBreakdown,
+  formatDurationSec,
   getOutcomeCategory,
   type QuestionReview,
 } from '@/lib/resultAnalytics'
@@ -17,17 +19,6 @@ export interface AiReportInput {
   attempts: Record<string | number, AttemptRecord>
   manualScores?: Record<string | number, number | undefined>
   timeRemainingSec?: number
-}
-
-const formatDurationSec = (totalSeconds: number): string => {
-  const safe = Math.max(0, Math.round(totalSeconds))
-  const hours = Math.floor(safe / 3600)
-  const minutes = Math.floor((safe % 3600) / 60)
-  const seconds = safe % 60
-  if (hours > 0) {
-    return `${hours}h ${minutes}m ${seconds}s`
-  }
-  return `${minutes}m ${seconds}s`
 }
 
 const formatTimestamp = (date: Date): string => {
@@ -57,13 +48,12 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
   const { config, questions, attempts, manualScores, timeRemainingSec } = input
   const scoring = computeScoringResult(questions, attempts, config.enableNegativeMarking, manualScores)
   const reviews = buildQuestionReviews(questions, attempts, manualScores)
+  const topicBreakdown = computeTopicBreakdown(reviews)
 
-  const scorePct = scoring.maxMarks > 0
-    ? ((scoring.total / scoring.maxMarks) * 100).toFixed(1)
-    : '0.0'
+  const scorePct = scoring.scorePct.toFixed(1)
   const attemptedMcqs = scoring.correct + scoring.incorrect
-  const mcqAccuracy = attemptedMcqs > 0
-    ? `${((scoring.correct / attemptedMcqs) * 100).toFixed(1)}% (${scoring.correct}/${attemptedMcqs})`
+  const mcqAccuracy = scoring.accuracyPct !== null
+    ? `${scoring.accuracyPct.toFixed(1)}% (${scoring.correct}/${attemptedMcqs})`
     : 'N/A (no MCQs attempted)'
 
   const incorrectQs = reviews.filter((r) => getOutcomeCategory(r) === 'incorrect').map((r) => `Q${r.index + 1}`)
@@ -95,9 +85,29 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
     `- **MCQ Accuracy (Attempted):** ${mcqAccuracy}`,
     `- **Breakdown:** ${scoring.correct} Correct | ${scoring.incorrect} Incorrect | ${scoring.unattempted} Unattempted | ${scoring.subjective} Subjective/Manual`,
     `- **Attention Areas:** Incorrect: ${incorrectQs.length > 0 ? incorrectQs.join(', ') : 'None'} | Unattempted: ${unattemptedQs.length > 0 ? unattemptedQs.join(', ') : 'None'} | Marked for Review: ${markedQs.length > 0 ? markedQs.join(', ') : 'None'}`,
-    '',
-    '## 2. Question-by-Question Review',
   )
+
+  let nextSectionNum = 2
+  if (topicBreakdown.length > 0) {
+    summaryLines.push('', `## ${nextSectionNum}. Topic-wise Breakdown`)
+    for (const item of topicBreakdown) {
+      const accLabel = item.accuracyPct !== null
+        ? `${item.accuracyPct.toFixed(1)}% MCQ accuracy`
+        : 'No MCQs attempted'
+      const parts = [
+        `${item.correct} Correct`,
+        `${item.incorrect} Incorrect`,
+        `${item.unattempted} Unattempted`,
+      ]
+      if (item.subjective > 0) {
+        parts.push(`${item.subjective} Subjective`)
+      }
+      summaryLines.push(`- **${item.topic}:** ${accLabel} (${parts.join(' | ')})`)
+    }
+    nextSectionNum++
+  }
+
+  summaryLines.push('', `## ${nextSectionNum}. Question-by-Question Review`)
 
   const questionBlocks = reviews.map((review) => {
     const tag = formatOutcomeTag(review, config.enableNegativeMarking)
@@ -105,8 +115,16 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
     const lines: string[] = [
       '',
       `### Q${review.index + 1} — ${tag}${reviewFlag}`,
-      `**Question:** ${review.questionText.trim()}`,
     ]
+
+    if (review.topic?.trim()) {
+      lines.push(`**Topic:** ${review.topic.trim()}`)
+    }
+    if (review.timeSpentSec >= 0.5) {
+      lines.push(`**Time Spent:** ${formatDurationSec(review.timeSpentSec)}`)
+    }
+
+    lines.push(`**Question:** ${review.questionText.trim()}`)
 
     const optionEntries = Object.entries(review.options)
     if (optionEntries.length > 0) {
@@ -132,6 +150,10 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
       const correctText = review.options[review.correctAnswerKey]
       lines.push(`**Student Answer:** ${review.selectedOptionKey}${selectedText ? ` (${selectedText.trim()})` : ''}`)
       lines.push(`**Correct Answer:** ${review.correctAnswerKey}${correctText ? ` (${correctText.trim()})` : ''}`)
+    }
+
+    if (review.explanation?.trim()) {
+      lines.push(`**Explanation:** ${review.explanation.trim()}`)
     }
 
     return lines.join('\n')

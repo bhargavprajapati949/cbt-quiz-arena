@@ -12,6 +12,18 @@ export interface ScoringResult {
   manualTotal: number
   total: number
   maxMarks: number
+  scorePct: number
+  accuracyPct: number | null
+}
+
+export interface TopicBreakdownItem {
+  topic: string
+  total: number
+  correct: number
+  incorrect: number
+  unattempted: number
+  subjective: number
+  accuracyPct: number | null
 }
 
 export interface QuestionReview {
@@ -35,7 +47,24 @@ export interface QuestionReview {
 }
 
 /**
- * Computes aggregate score and question outcome counts for a completed quiz session.
+ * Formats seconds into a compact human-readable duration (e.g. "42s", "3m 12s", "1h 05m 10s").
+ */
+export function formatDurationSec(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds))
+  const hours = Math.floor(safe / 3600)
+  const minutes = Math.floor((safe % 3600) / 60)
+  const seconds = safe % 60
+  if (hours > 0) {
+    return `${hours}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`
+  }
+  return `${seconds}s`
+}
+
+/**
+ * Computes aggregate score, accuracy, and question outcome counts for a completed quiz session.
  */
 export function computeScoringResult(
   questions: RawQuestion[],
@@ -92,6 +121,10 @@ export function computeScoringResult(
 
   const negPenalty = enableNegativeMarking ? -0.25 : 0
   const total = (correct * 1) + (incorrect * negPenalty) + manualTotal
+  const maxMarks = questions.length
+  const scorePct = maxMarks > 0 ? Number(((total / maxMarks) * 100).toFixed(1)) : 0
+  const attemptedMcqs = correct + incorrect
+  const accuracyPct = attemptedMcqs > 0 ? Number(((correct / attemptedMcqs) * 100).toFixed(1)) : null
 
   return {
     correct,
@@ -102,7 +135,9 @@ export function computeScoringResult(
     pendingGrading: Math.max(0, subjective - gradedSubjective),
     manualTotal,
     total,
-    maxMarks: questions.length,
+    maxMarks,
+    scorePct,
+    accuracyPct,
   }
 }
 
@@ -162,4 +197,48 @@ export function getOutcomeCategory(review: QuestionReview): OutcomeCategory {
   if (review.isUnattempted) return 'unattempted'
   if (review.isCorrect) return 'correct'
   return 'incorrect'
+}
+
+/**
+ * Aggregates per-topic accuracy across questions that include a `topic` field.
+ * Returns an empty array if no question defines a topic.
+ */
+export function computeTopicBreakdown(reviews: QuestionReview[]): TopicBreakdownItem[] {
+  const hasAnyTopic = reviews.some((r) => Boolean(r.topic?.trim()))
+  if (!hasAnyTopic) return []
+
+  const map = new Map<string, TopicBreakdownItem>()
+  for (const r of reviews) {
+    const topicName = r.topic?.trim() || 'General'
+    let entry = map.get(topicName)
+    if (!entry) {
+      entry = {
+        topic: topicName,
+        total: 0,
+        correct: 0,
+        incorrect: 0,
+        unattempted: 0,
+        subjective: 0,
+        accuracyPct: null,
+      }
+      map.set(topicName, entry)
+    }
+    entry.total++
+    const cat = getOutcomeCategory(r)
+    if (cat === 'correct') entry.correct++
+    else if (cat === 'incorrect') entry.incorrect++
+    else if (cat === 'unattempted') entry.unattempted++
+    else entry.subjective++
+  }
+
+  const items = Array.from(map.values())
+  for (const item of items) {
+    const attemptedMcqs = item.correct + item.incorrect
+    item.accuracyPct = attemptedMcqs > 0 ? Number(((item.correct / attemptedMcqs) * 100).toFixed(1)) : null
+  }
+  return items.sort((a, b) => {
+    const accA = a.accuracyPct ?? 101
+    const accB = b.accuracyPct ?? 101
+    return accA - accB
+  })
 }

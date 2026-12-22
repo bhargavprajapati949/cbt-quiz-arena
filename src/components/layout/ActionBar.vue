@@ -26,8 +26,8 @@ const {
         >
           <Flag class="h-4 w-4 shrink-0" />
           <span class="truncate">
-            <span class="sm:hidden">{{ isLastQuestion ? 'Mark' : 'Mark &amp; Next' }}</span>
-            <span class="hidden sm:inline">{{ isLastQuestion ? 'Mark for Review' : 'Mark for Review &amp; Next' }}</span>
+            <span class="sm:hidden">{{ isLastQuestion ? 'Mark' : 'Mark & Next' }}</span>
+            <span class="hidden sm:inline">{{ isLastQuestion ? 'Mark for Review' : 'Mark for Review & Next' }}</span>
           </span>
         </Button>
 

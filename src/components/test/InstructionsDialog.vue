@@ -47,7 +47,7 @@ const handleAction = () => {
     :open="store.isInstructionsOpen"
     @update:open="handleOpenChange"
   >
-    <DialogContent class="sm:max-w-2xl max-h-[85vh] flex flex-col">
+    <DialogContent class="sm:max-w-2xl max-w-[calc(100vw-2rem)] max-h-[85vh] flex flex-col rounded-lg">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2 text-lg">
           <Info class="h-5 w-5 text-primary shrink-0" />

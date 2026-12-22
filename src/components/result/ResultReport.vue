@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import { useQuizHistoryStore } from '@/stores/quizHistory'
 import { buildResultFileBaseName } from '@/lib/resultFilename'
+import { exportStandaloneUpdatedHtml } from '@/lib/exportInteractiveHtml'
 import {
   buildQuestionReviews,
   computeScoringResult,
+  computeTopicBreakdown,
+  formatDurationSec,
   getOutcomeCategory,
 } from '@/lib/resultAnalytics'
 import {
@@ -18,21 +22,39 @@ import ExportResultMenu from '@/components/result/ExportResultMenu.vue'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Home, CheckCircle, XCircle, MinusCircle, Filter, PenLine, X } from 'lucide-vue-next'
+import {
+  Home,
+  CheckCircle,
+  XCircle,
+  MinusCircle,
+  Filter,
+  PenLine,
+  X,
+  Flag,
+  Clock,
+  Lightbulb,
+  RotateCcw,
+  RefreshCw,
+  Tag,
+} from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
   standalone?: boolean
   isExportingHtml?: boolean
   exportedAt?: string
+  pristineHtml?: string
 }>(), {
   standalone: false,
   isExportingHtml: false,
   exportedAt: undefined,
+  pristineHtml: undefined,
 })
 
 const emit = defineEmits<{
   downloadHtml: []
   exit: []
+  retakeFull: []
+  retryMissed: []
 }>()
 
 const store = useTestSessionStore()
@@ -71,13 +93,23 @@ const updateManualScore = (qId: string | number, value: string) => {
     if (attempt) {
       attempt.manualScore = undefined
     }
-    return
+  } else {
+    const parsed = Math.min(maxScore, Math.max(minScore, parseFloat(value) || 0))
+    manualScores.value[qId] = parsed
+    const attempt = store.attempts[qId]
+    if (attempt) {
+      attempt.manualScore = parsed
+    }
   }
-  const parsed = Math.min(maxScore, Math.max(minScore, parseFloat(value) || 0))
-  manualScores.value[qId] = parsed
-  const attempt = store.attempts[qId]
-  if (attempt) {
-    attempt.manualScore = parsed
+
+  // Keep local history summary synchronized when grading live attempts (never touch localStorage in standalone HTML).
+  if (!props.standalone && store.currentAttemptId) {
+    useQuizHistoryStore().updateAttemptManualScores(
+      store.currentAttemptId,
+      store.attempts,
+      store.config.enableNegativeMarking,
+      store.questions
+    )
   }
 }
 
@@ -94,12 +126,31 @@ const questionReviews = computed(() => {
   return buildQuestionReviews(store.questions, store.attempts, manualScores.value)
 })
 
+const topicBreakdown = computed(() => computeTopicBreakdown(questionReviews.value))
+
+const totalTimeSpentLabel = computed<string | null>(() => {
+  if (store.config.duration <= 0 || store.timeRemainingSec < 0) return null
+  const usedSec = Math.max(0, store.config.duration * 60 - store.timeRemainingSec)
+  return formatDurationSec(usedSec)
+})
+
+const markedCount = computed(() => questionReviews.value.filter((r) => r.isMarkedForReview).length)
+const missedCount = computed(() => scoringResult.value.incorrect + scoringResult.value.unattempted)
+
+const getTopicBarColor = (pct: number | null): string => {
+  if (pct === null) return 'bg-slate-400 dark:bg-slate-500'
+  if (pct >= 75) return 'bg-green-500 dark:bg-green-400'
+  if (pct >= 40) return 'bg-amber-500 dark:bg-amber-400'
+  return 'bg-red-500 dark:bg-red-400'
+}
+
 const quickGrade = (qId: string | number, score: number) => {
   updateManualScore(qId, String(score))
 }
 
-// --- Multi-select outcome filter ---
+// --- Multi-select outcome filter + composable Marked for Review toggle ---
 const activeFilters = ref<string[]>([])
+const filterMarkedOnly = ref<boolean>(false)
 
 const toggleFilter = (category: string) => {
   const idx = activeFilters.value.indexOf(category)
@@ -112,19 +163,27 @@ const toggleFilter = (category: string) => {
 
 const clearFilters = () => {
   activeFilters.value = []
+  filterMarkedOnly.value = false
 }
 
 const isFilterActive = (category: string): boolean => {
   return activeFilters.value.includes(category)
 }
 
+const hasActiveFilters = computed(() => activeFilters.value.length > 0 || filterMarkedOnly.value)
+
 const filteredQuestions = computed(() => {
-  if (activeFilters.value.length === 0) return questionReviews.value
-  return questionReviews.value.filter((r) => activeFilters.value.includes(getOutcomeCategory(r)))
+  if (!hasActiveFilters.value) return questionReviews.value
+  return questionReviews.value.filter((r) => {
+    const matchesOutcome =
+      activeFilters.value.length === 0 || activeFilters.value.includes(getOutcomeCategory(r))
+    const matchesMarked = !filterMarkedOnly.value || r.isMarkedForReview
+    return matchesOutcome && matchesMarked
+  })
 })
 
 const printHeaderLabel = computed(() => {
-  if (activeFilters.value.length === 0) return 'All Questions'
+  if (!hasActiveFilters.value) return 'All Questions'
   const labels: Record<string, string> = {
     correct: 'Correct',
     incorrect: 'Incorrect',
@@ -132,6 +191,9 @@ const printHeaderLabel = computed(() => {
     subjective: 'Subjective',
   }
   const names = activeFilters.value.map((f) => labels[f] || f)
+  if (filterMarkedOnly.value) {
+    names.push('Marked for Review')
+  }
   return `Reviewing: ${names.join(', ')} Questions`
 })
 
@@ -143,7 +205,7 @@ const formattedExportDate = computed(() => {
 })
 
 const aiCopied = ref<boolean>(false)
-const copyError = ref<string | null>(null)
+const actionError = ref<string | null>(null)
 
 const getAiReportInput = () => ({
   config: { ...store.config },
@@ -153,13 +215,36 @@ const getAiReportInput = () => ({
   timeRemainingSec: store.timeRemainingSec,
 })
 
+const handleDownloadHtml = () => {
+  actionError.value = null
+  if (props.standalone) {
+    if (!props.pristineHtml) {
+      actionError.value = 'Unable to re-export this saved HTML file because the original template snapshot is unavailable.'
+      return
+    }
+    try {
+      exportStandaloneUpdatedHtml(props.pristineHtml, {
+        isDarkMode: store.isDarkMode,
+        timeRemainingSec: store.timeRemainingSec,
+        config: { ...store.config },
+        questions: store.questions,
+        attempts: store.attempts,
+      })
+    } catch (error) {
+      actionError.value = error instanceof Error ? error.message : 'Failed to save updated HTML.'
+    }
+    return
+  }
+  emit('downloadHtml')
+}
+
 const handleDownloadTextSummary = () => {
-  copyError.value = null
+  actionError.value = null
   downloadAiFeedbackMarkdown(getAiReportInput())
 }
 
 const handleCopyForAi = async () => {
-  copyError.value = null
+  actionError.value = null
   try {
     await copyAiFeedbackMarkdown(getAiReportInput())
     aiCopied.value = true
@@ -167,7 +252,7 @@ const handleCopyForAi = async () => {
       aiCopied.value = false
     }, 2000)
   } catch {
-    copyError.value = 'Could not copy to clipboard. Use "Download text summary" instead.'
+    actionError.value = 'Could not copy to clipboard. Use "Download text summary" instead.'
   }
 }
 
@@ -198,7 +283,7 @@ const handlePrint = () => {
           :is-exporting-html="isExportingHtml"
           :ai-copied="aiCopied"
           @download-pdf="handlePrint"
-          @download-html="emit('downloadHtml')"
+          @download-html="handleDownloadHtml"
           @download-text-summary="handleDownloadTextSummary"
           @copy-for-ai="handleCopyForAi"
         />
@@ -217,31 +302,64 @@ const handlePrint = () => {
     </PageHeader>
 
     <div
-      v-if="copyError"
+      v-if="actionError"
       class="no-print bg-amber-50 border-b border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200 px-4 py-2 text-sm text-center"
     >
-      {{ copyError }}
+      {{ actionError }}
     </div>
 
     <div class="container max-w-5xl mx-auto py-6 px-4">
-      <div class="mb-6">
-        <h1 class="text-2xl font-bold text-foreground tracking-tight">
-          {{ store.config.title || 'Quiz' }} - Result
-        </h1>
-        <p
-          v-if="standalone && formattedExportDate"
-          class="text-xs text-muted-foreground mt-1"
+      <!-- Title & Live Retake Actions -->
+      <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-foreground tracking-tight">
+            {{ store.config.title || 'Quiz' }} - Result
+          </h1>
+          <p
+            v-if="standalone && formattedExportDate"
+            class="text-xs text-muted-foreground mt-1"
+          >
+            Saved interactive result exported on {{ formattedExportDate }}
+          </p>
+        </div>
+
+        <div
+          v-if="!standalone"
+          class="no-print flex flex-wrap items-center gap-2"
         >
-          Saved interactive result exported on {{ formattedExportDate }}
-        </p>
+          <Button
+            v-if="missedCount > 0"
+            type="button"
+            size="sm"
+            class="min-h-[38px] bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+            @click="emit('retryMissed')"
+          >
+            <RefreshCw class="h-3.5 w-3.5" />
+            Retry Incorrect &amp; Skipped ({{ missedCount }})
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="min-h-[38px] gap-1.5"
+            @click="emit('retakeFull')"
+          >
+            <RotateCcw class="h-3.5 w-3.5" />
+            Retake Full Quiz
+          </Button>
+        </div>
       </div>
 
-      <!-- Score Summary Cards -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-8">
+      <!-- Primary KPI Summary Row -->
+      <div
+        class="grid gap-3 mb-3 grid-cols-2"
+        :class="totalTimeSpentLabel ? 'md:grid-cols-4' : 'md:grid-cols-3'"
+      >
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
             <p class="text-2xl font-bold text-blue-600 dark:text-blue-400">
               {{ scoringResult.total.toFixed(2) }}
+              <span class="text-sm font-medium text-muted-foreground">/ {{ scoringResult.maxMarks }}</span>
             </p>
             <p class="text-xs text-muted-foreground mt-1">
               Total Score
@@ -250,50 +368,97 @@ const handlePrint = () => {
         </Card>
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-foreground">
-              {{ store.questions.length }}
+            <p class="text-2xl font-bold text-indigo-600 dark:text-indigo-400">
+              {{ scoringResult.scorePct.toFixed(1) }}%
             </p>
             <p class="text-xs text-muted-foreground mt-1">
+              Score Percentage
+            </p>
+          </CardContent>
+        </Card>
+        <Card class="text-center">
+          <CardContent class="pt-4 pb-3">
+            <p class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              {{ scoringResult.accuracyPct !== null ? `${scoringResult.accuracyPct.toFixed(1)}%` : 'N/A' }}
+            </p>
+            <p class="text-xs text-muted-foreground mt-1">
+              MCQ Accuracy
+              <span v-if="scoringResult.correct + scoringResult.incorrect > 0">
+                ({{ scoringResult.correct }}/{{ scoringResult.correct + scoringResult.incorrect }})
+              </span>
+            </p>
+          </CardContent>
+        </Card>
+        <Card
+          v-if="totalTimeSpentLabel"
+          class="text-center"
+        >
+          <CardContent class="pt-4 pb-3">
+            <p class="text-2xl font-bold text-foreground">
+              {{ totalTimeSpentLabel }}
+            </p>
+            <p class="text-xs text-muted-foreground mt-1">
+              Time Spent (of {{ store.config.duration }} min)
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <!-- Outcome Breakdown Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
+        <Card class="text-center">
+          <CardContent class="py-3">
+            <p class="text-xl font-bold text-foreground">
+              {{ store.questions.length }}
+            </p>
+            <p class="text-xs text-muted-foreground mt-0.5">
               Total Questions
             </p>
           </CardContent>
         </Card>
         <Card class="text-center">
-          <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-green-600 dark:text-green-400">
+          <CardContent class="py-3">
+            <p class="text-xl font-bold text-green-600 dark:text-green-400">
               {{ scoringResult.correct }}
             </p>
-            <p class="text-xs text-muted-foreground mt-1">
+            <p class="text-xs text-muted-foreground mt-0.5">
               Correct
             </p>
           </CardContent>
         </Card>
         <Card class="text-center">
-          <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-red-600 dark:text-red-400">
+          <CardContent class="py-3">
+            <p class="text-xl font-bold text-red-600 dark:text-red-400">
               {{ scoringResult.incorrect }}
             </p>
-            <p class="text-xs text-muted-foreground mt-1">
+            <p class="text-xs text-muted-foreground mt-0.5">
               Incorrect
             </p>
           </CardContent>
         </Card>
         <Card class="text-center">
-          <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-muted-foreground">
+          <CardContent class="py-3">
+            <p class="text-xl font-bold text-muted-foreground">
               {{ scoringResult.unattempted }}
             </p>
-            <p class="text-xs text-muted-foreground mt-1">
+            <p class="text-xs text-muted-foreground mt-0.5">
               Unattempted
             </p>
           </CardContent>
         </Card>
-        <Card class="text-center">
-          <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-amber-600 dark:text-amber-400">
+        <Card class="text-center col-span-2 sm:col-span-1">
+          <CardContent class="py-3">
+            <p
+              class="text-xl font-bold"
+              :class="scoringResult.pendingGrading > 0
+                ? 'text-amber-600 dark:text-amber-400'
+                : scoringResult.subjective > 0
+                  ? 'text-green-600 dark:text-green-400'
+                  : 'text-muted-foreground'"
+            >
               {{ scoringResult.pendingGrading }}
             </p>
-            <p class="text-xs text-muted-foreground mt-1">
+            <p class="text-xs text-muted-foreground mt-0.5">
               {{ scoringResult.subjective > 0 && scoringResult.pendingGrading === 0 ? 'All Graded' : 'Pending Grading' }}
             </p>
           </CardContent>
@@ -307,6 +472,51 @@ const handlePrint = () => {
       >
         ⚠️ Negative marking is enabled: -0.25 per incorrect answer.
       </div>
+
+      <!-- Topic-wise Accuracy Breakdown -->
+      <Card
+        v-if="topicBreakdown.length > 0"
+        class="mb-8 print-break-avoid"
+      >
+        <CardHeader class="pb-3">
+          <CardTitle
+            as="h2"
+            class="text-base font-semibold flex items-center gap-2"
+          >
+            <Tag class="h-4 w-4 text-muted-foreground" />
+            Topic-wise Accuracy Breakdown
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-3">
+          <div
+            v-for="item in topicBreakdown"
+            :key="item.topic"
+            class="space-y-1.5"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <span class="font-medium text-foreground">{{ item.topic }}</span>
+              <span class="text-muted-foreground">
+                <template v-if="item.accuracyPct !== null">
+                  <strong class="text-foreground">{{ item.accuracyPct.toFixed(1) }}%</strong>
+                  ({{ item.correct }}/{{ item.correct + item.incorrect }} MCQs)
+                </template>
+                <template v-else>
+                  No MCQs attempted
+                </template>
+                <span v-if="item.unattempted > 0"> · {{ item.unattempted }} skipped</span>
+                <span v-if="item.subjective > 0"> · {{ item.subjective }} subjective</span>
+              </span>
+            </div>
+            <div class="h-2 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                class="h-full rounded-full transition-all"
+                :class="getTopicBarColor(item.accuracyPct)"
+                :style="{ width: `${item.accuracyPct !== null ? Math.max(0, Math.min(100, item.accuracyPct)) : 0}%` }"
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <!-- Question-wise Review -->
       <h2 class="text-xl font-bold mb-4">
@@ -366,7 +576,20 @@ const handlePrint = () => {
           Subjective ({{ scoringResult.subjective }})
         </button>
         <button
-          v-if="activeFilters.length > 0"
+          v-if="markedCount > 0"
+          type="button"
+          :aria-pressed="filterMarkedOnly"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors min-h-[36px]"
+          :class="filterMarkedOnly
+            ? 'bg-purple-100 border-purple-400 text-purple-800 dark:bg-purple-950/50 dark:border-purple-600 dark:text-purple-300'
+            : 'bg-background border-border text-muted-foreground hover:bg-accent'"
+          @click="filterMarkedOnly = !filterMarkedOnly"
+        >
+          <Flag class="h-3.5 w-3.5" />
+          Marked for Review ({{ markedCount }})
+        </button>
+        <button
+          v-if="hasActiveFilters"
           type="button"
           class="inline-flex items-center gap-1 rounded-full px-2.5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
           @click="clearFilters"
@@ -410,14 +633,46 @@ const handlePrint = () => {
           :key="review.questionId"
           class="print-break-avoid"
         >
-          <CardHeader class="pb-3">
-            <CardTitle class="text-base flex items-start gap-2">
-              <span class="inline-flex items-center justify-center h-6 min-w-[24px] px-1.5 rounded bg-primary text-primary-foreground text-xs font-bold shrink-0 mt-0.5">
-                Q{{ review.index + 1 }}
+          <CardHeader class="pb-3 space-y-2">
+            <!-- Metadata Pill Row (Q#, topic, marked flag, per-question time) -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center h-6 min-w-[28px] px-1.5 rounded bg-primary text-primary-foreground text-xs font-bold shrink-0">
+                  Q{{ review.index + 1 }}
+                </span>
+                <span
+                  v-if="review.topic?.trim()"
+                  class="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground"
+                >
+                  <Tag class="h-3 w-3 opacity-70" />
+                  {{ review.topic.trim() }}
+                </span>
+                <span
+                  v-if="review.isMarkedForReview"
+                  class="inline-flex items-center gap-1 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-950/50 dark:text-purple-300 px-2 py-0.5 text-[11px] font-medium"
+                >
+                  <Flag class="h-3 w-3" />
+                  Marked
+                </span>
+              </div>
+
+              <span
+                v-if="review.timeSpentSec >= 0.5"
+                class="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                :title="`Time spent viewing Q${review.index + 1}`"
+              >
+                <Clock class="h-3 w-3" />
+                {{ formatDurationSec(review.timeSpentSec) }}
               </span>
+            </div>
+
+            <CardTitle
+              as="h3"
+              class="text-base font-medium leading-relaxed"
+            >
               <!-- eslint-disable-next-line vue/no-v-html -->
               <span
-                class="prose dark:prose-invert max-w-none flex-1 quiz-rich-content"
+                class="prose dark:prose-invert max-w-none block quiz-rich-content"
                 :class="proseScaleClass"
                 v-html="renderSafe(review.questionText)"
               />
@@ -531,6 +786,23 @@ const handlePrint = () => {
               <p class="text-xs text-muted-foreground italic">
                 No response provided.
               </p>
+            </div>
+
+            <!-- Optional Explanation Block -->
+            <div
+              v-if="review.explanation?.trim()"
+              class="rounded-lg border border-blue-200 bg-blue-50/60 dark:border-blue-800/80 dark:bg-blue-950/30 px-3.5 py-2.5 text-sm"
+            >
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-blue-800 dark:text-blue-300 mb-1">
+                <Lightbulb class="h-3.5 w-3.5 shrink-0" />
+                Explanation
+              </div>
+              <!-- eslint-disable-next-line vue/no-v-html -->
+              <div
+                class="prose dark:prose-invert max-w-none quiz-rich-content text-foreground"
+                :class="proseScaleClass"
+                v-html="renderSafe(review.explanation)"
+              />
             </div>
 
             <!-- Quick-Grade UI for Subjective / OTHER -->

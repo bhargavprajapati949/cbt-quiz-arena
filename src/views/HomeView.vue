@@ -7,6 +7,7 @@ import { useRemoteQuiz, normalizeQuizUrl } from '@/composables/useRemoteQuiz'
 import type { QuizConfig } from '@/types'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import RecentAttempts from '@/components/home/RecentAttempts.vue'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -735,6 +736,9 @@ const copyPrompt = async () => {
         </Card>
       </div>
 
+      <!-- Recent Attempts (hidden automatically when empty) -->
+      <RecentAttempts />
+
       <!-- Universal AI Output Format Prompt Card -->
       <Card class="mb-6">
         <CardHeader>
@@ -851,7 +855,7 @@ const copyPrompt = async () => {
           <Clock class="h-4 w-4 text-amber-600 dark:text-amber-400" />
           <span class="text-amber-800 dark:text-amber-200">Time remaining: <strong>{{ resumeTimeFormatted }}</strong></span>
         </div>
-        <DialogFooter class="gap-2 sm:gap-0">
+        <DialogFooter class="gap-2 pt-2">
           <Button
             variant="outline"
             class="gap-1.5"

@@ -22,24 +22,48 @@ const escapeHtmlText = (value: string): string => {
     .replace(/>/g, '&gt;')
 }
 
-/**
- * Builds a self-contained interactive HTML file from the pre-built standalone
- * result template and triggers a browser download.
- */
-export async function exportInteractiveHtml(
-  payload: Omit<ExportedResultPayload, 'version' | 'exportedAt'>
-): Promise<void> {
-  const response = await fetch('./result-template.html', { cache: 'no-cache' })
-  if (!response.ok) {
-    throw new Error(`Failed to load result template (HTTP ${response.status}). Run "npm run build:template" first.`)
-  }
+const syncDarkClassOnHtmlTag = (html: string, isDarkMode: boolean): string => {
+  return html.replace(HTML_TAG_PATTERN, (_match, attrs: string) => {
+    const hasClass = /\bclass=(["'])([^"']*)\1/i.test(attrs)
+    if (hasClass) {
+      const updatedAttrs = attrs.replace(/\bclass=(["'])([^"']*)\1/i, (_m, q: string, cls: string) => {
+        const tokens = cls.split(/\s+/).filter(Boolean).filter((t) => t !== 'dark')
+        if (isDarkMode) tokens.push('dark')
+        return tokens.length > 0 ? `class=${q}${tokens.join(' ')}${q}` : ''
+      })
+      return `<html${updatedAttrs}>`
+    }
+    return isDarkMode ? `<html${attrs} class="dark">` : `<html${attrs}>`
+  })
+}
 
-  const templateHtml = await response.text()
+const triggerHtmlDownload = (outputHtml: string, title: string | undefined, now: Date): void => {
+  const blob = new Blob([outputHtml], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${buildResultFileBaseName(title, now)}.html`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/**
+ * Injects an ExportedResultPayload cleanly into a standalone HTML template string.
+ */
+export function injectPayloadIntoTemplate(
+  templateHtml: string,
+  payload: Omit<ExportedResultPayload, 'version' | 'exportedAt'>,
+  now: Date = new Date()
+): string {
   if (!DATA_SCRIPT_PATTERN.test(templateHtml)) {
     throw new Error('Result template is missing the embedded data placeholder.')
   }
 
-  const now = new Date()
   const fullPayload: ExportedResultPayload = {
     version: 1,
     exportedAt: now.toISOString(),
@@ -62,27 +86,36 @@ export async function exportInteractiveHtml(
     () => `<title>${escapeHtmlText(pageTitle)}</title>`
   )
 
-  if (fullPayload.isDarkMode) {
-    outputHtml = outputHtml.replace(HTML_TAG_PATTERN, (_match, attrs: string) => {
-      if (/\bclass=["'][^"']*["']/i.test(attrs)) {
-        return `<html${attrs.replace(/\bclass=(["'])([^"']*)\1/i, (_m, q: string, cls: string) =>
-          cls.split(/\s+/).includes('dark') ? `class=${q}${cls}${q}` : `class=${q}${cls} dark${q}`
-        )}>`
-      }
-      return `<html${attrs} class="dark">`
-    })
+  return syncDarkClassOnHtmlTag(outputHtml, fullPayload.isDarkMode)
+}
+
+/**
+ * Builds a self-contained interactive HTML file from the pre-built standalone
+ * result template and triggers a browser download.
+ */
+export async function exportInteractiveHtml(
+  payload: Omit<ExportedResultPayload, 'version' | 'exportedAt'>
+): Promise<void> {
+  const response = await fetch('./result-template.html', { cache: 'no-cache' })
+  if (!response.ok) {
+    throw new Error(`Failed to load result template (HTTP ${response.status}). Run "npm run build:template" first.`)
   }
 
-  const blob = new Blob([outputHtml], { type: 'text/html;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  try {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${buildResultFileBaseName(payload.config.title, now)}.html`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  const templateHtml = await response.text()
+  const now = new Date()
+  const outputHtml = injectPayloadIntoTemplate(templateHtml, payload, now)
+  triggerHtmlDownload(outputHtml, payload.config.title, now)
+}
+
+/**
+ * Re-exports an updated standalone HTML file directly from the pristine pre-mount HTML
+ * captured before Vue mounted, preserving updated manual grades offline.
+ */
+export function exportStandaloneUpdatedHtml(
+  pristineHtml: string,
+  payload: Omit<ExportedResultPayload, 'version' | 'exportedAt'>
+): void {
+  const now = new Date()
+  const outputHtml = injectPayloadIntoTemplate(pristineHtml, payload, now)
+  triggerHtmlDownload(outputHtml, payload.config.title, now)
 }
