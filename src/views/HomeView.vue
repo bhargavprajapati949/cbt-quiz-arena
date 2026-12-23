@@ -46,6 +46,8 @@ import {
   Info,
   Bookmark,
   PauseCircle,
+  Timer,
+  Send,
 } from 'lucide-vue-next'
 
 const DEMO_QUIZ_URL =
@@ -102,6 +104,7 @@ const remoteUrlInput = ref<string>('')
 const testName = ref<string>('')
 const duration = ref<number>(60)
 const enableNegativeMarking = ref<boolean>(true)
+const strictExamClock = ref<boolean>(false)
 
 // Collapsible Advanced Settings (all default to authentic GSSSB/existing behavior)
 const showAdvancedSettings = ref<boolean>(false)
@@ -109,14 +112,22 @@ const allowOtherOption = ref<boolean>(true)
 const enableKeyboardShortcuts = ref<boolean>(false)
 const shuffleQuestions = ref<boolean>(false)
 const shuffleOptions = ref<boolean>(false)
-const pauseOnClose = ref<boolean>(false)
 
-type AdvancedSettingKey =
+type SettingInfoKey =
+  | 'strictExamClock'
   | 'allowOtherOption'
   | 'enableKeyboardShortcuts'
   | 'shuffleQuestions'
   | 'shuffleOptions'
-  | 'pauseOnClose'
+
+type AdvancedSettingKey = Exclude<SettingInfoKey, 'strictExamClock'>
+
+const STRICT_CLOCK_INFO = {
+  label: 'Strict exam clock',
+  shortHint: 'Off: pauses if closed and offers overtime at 00:00. On: keeps running & auto-submits.',
+  description:
+    'When off (default — Flexible Practice), closing the tab or choosing Resume Later pauses your timer, and at 00:00:00 you can choose to Submit Test or Continue in Overtime. When on (Real Exam Mode), the countdown keeps running even while closed and auto-submits at 00:00:00 with no overtime allowed.',
+}
 
 const ADVANCED_SETTING_INFO: Record<AdvancedSettingKey, { label: string; defaultHint: string; description: string }> = {
   allowOtherOption: {
@@ -143,12 +154,6 @@ const ADVANCED_SETTING_INFO: Record<AdvancedSettingKey, { label: string; default
     description:
       'Randomizes A/B/C/D options inside each multiple-choice question while automatically keeping the correct answer key matched.',
   },
-  pauseOnClose: {
-    label: 'Pause timer if tab is closed / crashed',
-    defaultHint: 'Default: Off (strict exam clock)',
-    description:
-      'When off, the countdown keeps running even if you close the tab or choose Resume Later. When on, closing or crashing preserves your exact remaining time until you click Resume Test (still no Pause button inside the test).',
-  },
 }
 
 const advancedSettingModel = (key: AdvancedSettingKey) => {
@@ -161,28 +166,26 @@ const advancedSettingModel = (key: AdvancedSettingKey) => {
       return shuffleQuestions
     case 'shuffleOptions':
       return shuffleOptions
-    case 'pauseOnClose':
-      return pauseOnClose
   }
 }
 
-const hoveredSettingInfoKey = ref<AdvancedSettingKey | null>(null)
-const pinnedSettingInfoKey = ref<AdvancedSettingKey | null>(null)
+const hoveredSettingInfoKey = ref<SettingInfoKey | null>(null)
+const pinnedSettingInfoKey = ref<SettingInfoKey | null>(null)
 
-const isSettingInfoVisible = (key: AdvancedSettingKey): boolean =>
+const isSettingInfoVisible = (key: SettingInfoKey): boolean =>
   hoveredSettingInfoKey.value === key || pinnedSettingInfoKey.value === key
 
-const handleSettingInfoEnter = (key: AdvancedSettingKey) => {
+const handleSettingInfoEnter = (key: SettingInfoKey) => {
   hoveredSettingInfoKey.value = key
 }
 
-const handleSettingInfoLeave = (key: AdvancedSettingKey) => {
+const handleSettingInfoLeave = (key: SettingInfoKey) => {
   if (hoveredSettingInfoKey.value === key) {
     hoveredSettingInfoKey.value = null
   }
 }
 
-const handleSettingInfoClick = (key: AdvancedSettingKey) => {
+const handleSettingInfoClick = (key: SettingInfoKey) => {
   pinnedSettingInfoKey.value = pinnedSettingInfoKey.value === key ? null : key
 }
 
@@ -192,7 +195,6 @@ const customizedAdvancedCount = computed(() => {
   if (enableKeyboardShortcuts.value) count++
   if (shuffleQuestions.value) count++
   if (shuffleOptions.value) count++
-  if (pauseOnClose.value) count++
   return count
 })
 
@@ -239,12 +241,14 @@ const stopResumeTicker = () => {
   }
 }
 
+const isStrictSession = computed(() => Boolean(store.config.strictExamClock))
+
 watch(showResumeDialog, (open) => {
   if (open) {
     resumeNowMs.value = Date.now()
     resumeSaveError.value = ''
     stopResumeTicker()
-    if (!store.config.pauseOnClose && store.hasSeenInstructions && store.endsAt) {
+    if (isStrictSession.value && store.hasSeenInstructions && store.endsAt) {
       resumeTickInterval = window.setInterval(() => {
         resumeNowMs.value = Date.now()
       }, 1000)
@@ -259,7 +263,7 @@ onUnmounted(() => {
 })
 
 const effectiveResumeRemainingSec = computed<number>(() => {
-  if (!store.hasSeenInstructions || store.config.pauseOnClose || !store.endsAt) {
+  if (!store.hasSeenInstructions || !isStrictSession.value || !store.endsAt) {
     return Math.max(0, store.timeRemainingSec)
   }
   return Math.max(0, Math.round((store.endsAt - resumeNowMs.value) / 1000))
@@ -267,22 +271,40 @@ const effectiveResumeRemainingSec = computed<number>(() => {
 
 const isResumeExpired = computed(
   () =>
+    isStrictSession.value &&
     store.hasSeenInstructions &&
-    !store.config.pauseOnClose &&
     Boolean(store.endsAt) &&
     effectiveResumeRemainingSec.value <= 0
 )
 
-const resumeTimeFormatted = computed(() => {
-  const total = effectiveResumeRemainingSec.value
-  const hours = Math.floor(total / 3600)
-  const min = Math.floor((total % 3600) / 60)
-  const sec = total % 60
+const isResumeTimeUpUndecided = computed(
+  () =>
+    !isStrictSession.value &&
+    store.hasSeenInstructions &&
+    store.timeRemainingSec <= 0 &&
+    !store.overtimeAccepted
+)
+
+const isResumeOvertime = computed(
+  () =>
+    !isStrictSession.value &&
+    store.hasSeenInstructions &&
+    Boolean(store.overtimeAccepted)
+)
+
+const formatClockSec = (total: number): string => {
+  const safe = Math.max(0, Math.round(total))
+  const hours = Math.floor(safe / 3600)
+  const min = Math.floor((safe % 3600) / 60)
+  const sec = safe % 60
   if (hours > 0) {
     return `${String(hours).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
   }
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
-})
+}
+
+const resumeTimeFormatted = computed(() => formatClockSec(effectiveResumeRemainingSec.value))
+const resumeOvertimeFormatted = computed(() => `+${formatClockSec(store.overtimeSec)}`)
 
 const resumeDeadlineLabel = computed<string>(() => {
   if (!store.endsAt) return ''
@@ -485,25 +507,36 @@ const startTest = () => {
     enableKeyboardShortcuts: enableKeyboardShortcuts.value,
     shuffleQuestions: shuffleQuestions.value,
     shuffleOptions: shuffleOptions.value,
-    pauseOnClose: pauseOnClose.value,
+    strictExamClock: strictExamClock.value,
   })
   router.push('/test')
 }
 
 const resumeTest = () => {
-  if (store.config.pauseOnClose && store.hasSeenInstructions) {
-    // Discard stale wall-clock deadline so TestView starts a fresh endsAt from saved timeRemainingSec.
+  if (!isStrictSession.value && store.hasSeenInstructions) {
+    // Discard stale wall-clock deadline so TestView restores exact remaining/overtime seconds.
     store.endsAt = undefined
     store.wasPausedOrResumed = true
-  } else if (!store.config.pauseOnClose && store.endsAt) {
+  } else if (isStrictSession.value && store.endsAt) {
     store.timeRemainingSec = effectiveResumeRemainingSec.value
   }
   showResumeDialog.value = false
   router.push('/test')
 }
 
+const continueFromRecoveryOvertime = () => {
+  store.timeRemainingSec = 0
+  store.overtimeAccepted = true
+  store.overtimeSec = Math.max(0, store.overtimeSec)
+  store.endsAt = undefined
+  showResumeDialog.value = false
+  router.push('/test')
+}
+
 const submitExpiredSession = () => {
   store.timeRemainingSec = 0
+  store.overtimeSec = 0
+  store.overtimeAccepted = false
   store.endsAt = undefined
   store.isCompleted = true
   if (!store.currentAttemptId) {
@@ -515,6 +548,7 @@ const submitExpiredSession = () => {
     questions: store.questions,
     attempts: store.attempts,
     timeRemainingSec: 0,
+    overtimeSec: 0,
     wasPausedOrResumed: store.wasPausedOrResumed,
   })
   showResumeDialog.value = false
@@ -524,7 +558,7 @@ const submitExpiredSession = () => {
 const saveSessionForLater = async () => {
   resumeSaveError.value = ''
   const id = store.currentAttemptId || createAttemptId()
-  const isPaused = Boolean(store.config.pauseOnClose && store.hasSeenInstructions)
+  const isPaused = !isStrictSession.value && store.hasSeenInstructions && (effectiveResumeRemainingSec.value > 0 || Boolean(store.overtimeAccepted))
   const saved = historyStore.saveDraft({
     id,
     config: store.config,
@@ -532,9 +566,11 @@ const saveSessionForLater = async () => {
     attempts: store.attempts,
     currentIndex: store.currentIndex,
     timeRemainingSec: effectiveResumeRemainingSec.value,
+    overtimeSec: isStrictSession.value ? 0 : store.overtimeSec,
+    overtimeAccepted: !isStrictSession.value && Boolean(store.overtimeAccepted),
     hasSeenInstructions: store.hasSeenInstructions,
     wasPausedOrResumed: store.wasPausedOrResumed || isPaused,
-    endsAt: store.config.pauseOnClose ? undefined : store.endsAt,
+    endsAt: isStrictSession.value ? store.endsAt : undefined,
   })
   if (!saved.saved) {
     resumeSaveError.value = saved.error || 'Could not save this test for later.'
@@ -833,6 +869,53 @@ const copyPrompt = async () => {
               </div>
             </fieldset>
 
+            <!-- Strict exam clock (primary toggle kept outside locked fieldset so tooltip always works) -->
+            <div class="rounded-lg border bg-muted/20 px-3.5 py-2.5 space-y-1.5">
+              <div class="flex items-start justify-between gap-2">
+                <label
+                  class="flex items-start gap-2.5 select-none min-w-0 flex-1"
+                  :class="quizData ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'"
+                >
+                  <input
+                    id="strict-exam-clock"
+                    v-model="strictExamClock"
+                    type="checkbox"
+                    :disabled="!quizData"
+                    class="h-4 w-4 mt-0.5 shrink-0 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                  >
+                  <span class="text-sm font-medium leading-snug">
+                    {{ STRICT_CLOCK_INFO.label }}
+                    <span class="block text-xs font-normal text-muted-foreground mt-0.5">
+                      {{ STRICT_CLOCK_INFO.shortHint }}
+                    </span>
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  :class="pinnedSettingInfoKey === 'strictExamClock' ? 'bg-muted text-foreground' : ''"
+                  :aria-label="STRICT_CLOCK_INFO.description"
+                  :aria-expanded="isSettingInfoVisible('strictExamClock')"
+                  @mouseenter="handleSettingInfoEnter('strictExamClock')"
+                  @mouseleave="handleSettingInfoLeave('strictExamClock')"
+                  @focus="handleSettingInfoEnter('strictExamClock')"
+                  @blur="handleSettingInfoLeave('strictExamClock')"
+                  @click.stop.prevent="handleSettingInfoClick('strictExamClock')"
+                >
+                  <Info class="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <p
+                v-if="isSettingInfoVisible('strictExamClock')"
+                role="tooltip"
+                class="rounded-md border bg-background px-2.5 py-2 text-xs text-muted-foreground leading-relaxed"
+              >
+                {{ STRICT_CLOCK_INFO.description }}
+              </p>
+            </div>
+
             <!-- Collapsible Advanced Settings (kept outside locked fieldset so info tooltips always work) -->
             <div class="rounded-lg border bg-muted/30">
               <button
@@ -1035,13 +1118,24 @@ const copyPrompt = async () => {
           <DialogTitle class="flex items-center gap-2">
             <AlertTriangle
               class="h-5 w-5 shrink-0"
-              :class="isResumeExpired ? 'text-red-500' : 'text-amber-500'"
+              :class="isResumeExpired ? 'text-red-500' : (isResumeTimeUpUndecided || isResumeOvertime) ? 'text-orange-500' : 'text-amber-500'"
             />
-            {{ isResumeExpired ? 'Test Time Expired' : 'In-Progress Session Detected' }}
+            <template v-if="isResumeExpired">
+              Test Time Expired
+            </template>
+            <template v-else-if="isResumeTimeUpUndecided">
+              Time Limit Reached
+            </template>
+            <template v-else>
+              In-Progress Session Detected
+            </template>
           </DialogTitle>
           <DialogDescription>
             <template v-if="isResumeExpired">
               The timer for <strong>{{ store.config.title || 'Quiz' }}</strong> ended while you were away. Submit now to see your result, or discard it.
+            </template>
+            <template v-else-if="isResumeTimeUpUndecided">
+              Your configured <strong>{{ store.config.duration }} minute</strong> limit for <strong>{{ store.config.title || 'Quiz' }}</strong> was reached. Submit now or continue in overtime.
             </template>
             <template v-else>
               You have an unfinished session for <strong>{{ store.config.title || 'Quiz' }}</strong>. Choose <strong>Resume Later</strong> to save it in Recent Attempts.
@@ -1053,12 +1147,18 @@ const copyPrompt = async () => {
           class="flex items-start gap-2.5 p-3 border rounded-lg text-sm min-w-0"
           :class="isResumeExpired
             ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/30 dark:border-red-800 dark:text-red-200'
-            : store.config.pauseOnClose
-              ? 'bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950/30 dark:border-blue-800 dark:text-blue-200'
-              : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200'"
+            : (isResumeTimeUpUndecided || isResumeOvertime)
+              ? 'bg-orange-50 border-orange-200 text-orange-800 dark:bg-orange-950/30 dark:border-orange-800 dark:text-orange-200'
+              : !isStrictSession
+                ? 'bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950/30 dark:border-blue-800 dark:text-blue-200'
+                : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200'"
         >
+          <Timer
+            v-if="isResumeOvertime || isResumeTimeUpUndecided"
+            class="h-4 w-4 shrink-0 mt-0.5"
+          />
           <PauseCircle
-            v-if="store.config.pauseOnClose && store.hasSeenInstructions"
+            v-else-if="!isStrictSession && store.hasSeenInstructions"
             class="h-4 w-4 shrink-0 mt-0.5"
           />
           <Clock
@@ -1069,6 +1169,12 @@ const copyPrompt = async () => {
             <p v-if="isResumeExpired">
               Your strict exam clock expired at <strong>{{ resumeDeadlineLabel }}</strong>.
             </p>
+            <p v-else-if="isResumeTimeUpUndecided">
+              Answered: <strong>{{ store.sessionStats.answered }} / {{ store.questions.length }}</strong> questions.
+            </p>
+            <p v-else-if="isResumeOvertime">
+              Overtime: <strong class="font-mono">{{ resumeOvertimeFormatted }}</strong>
+            </p>
             <p v-else>
               Time remaining: <strong class="font-mono">{{ resumeTimeFormatted }}</strong>
             </p>
@@ -1076,7 +1182,13 @@ const copyPrompt = async () => {
               <template v-if="!store.hasSeenInstructions">
                 Instructions not started yet — full duration available.
               </template>
-              <template v-else-if="store.config.pauseOnClose">
+              <template v-else-if="isResumeTimeUpUndecided">
+                Overtime starts from 00:00 if you choose to continue.
+              </template>
+              <template v-else-if="isResumeOvertime">
+                Overtime paused when tab closed.
+              </template>
+              <template v-else-if="!isStrictSession">
                 Timer paused when tab closed.
               </template>
               <template v-else-if="!isResumeExpired && resumeDeadlineLabel">
@@ -1117,6 +1229,35 @@ const copyPrompt = async () => {
             </Button>
           </template>
 
+          <template v-else-if="isResumeTimeUpUndecided">
+            <Button
+              type="button"
+              class="w-full bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+              @click="submitExpiredSession"
+            >
+              <Send class="h-4 w-4 shrink-0" />
+              Submit &amp; View Result
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full h-auto min-h-[40px] py-2 whitespace-normal gap-1.5"
+              @click="continueFromRecoveryOvertime"
+            >
+              <Timer class="h-4 w-4 shrink-0" />
+              Continue in Overtime
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              class="w-full gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10"
+              @click="discardAndRestart"
+            >
+              <Trash2 class="h-4 w-4 shrink-0" />
+              Discard &amp; Start New
+            </Button>
+          </template>
+
           <template v-else>
             <Button
               type="button"
@@ -1124,7 +1265,7 @@ const copyPrompt = async () => {
               @click="resumeTest"
             >
               <Play class="h-4 w-4 shrink-0" />
-              Resume Test
+              {{ isResumeOvertime ? 'Resume in Overtime' : 'Resume Test' }}
             </Button>
             <Button
               type="button"

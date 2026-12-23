@@ -2,7 +2,7 @@
 
 > **Purpose:** Single source of truth and stage-wise implementation tracker for the SEO, UI/UX, Accessibility, CBT Parity, and Product Architecture revamp of CBT Quiz Arena.
 >
-> **Status:** Stage 1, Stage 2, Stage 3, Stage 4A & Stage 4C complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Stage 4B (optional i18n/schema/IndexedDB) and Stage 5 (Future Backlog) remain.
+> **Status:** Stage 1, Stage 2, Stage 3, Stage 4A, Stage 4C & Stage 4D complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Stage 4B (optional i18n/schema/IndexedDB) and Stage 5 (Future Backlog) remain.
 
 ---
 
@@ -27,14 +27,15 @@ These rules mirror the **functionality** (not visual styling) of the official GS
 - **Test screen inclusions & exclusions:**
   - Excluded: progress bar, Pause button, live per-question countdown/stopwatch shown to the candidate.
   - Included: **Font Size toggle (`A-` / `A` / `A+`)** and **silent per-question time tracking (`timeSpentSec`)** displayed on Result Page and in exported `.md` summary.
-- **Collapsible `Advanced Settings` under `Test Configuration` (default collapsed):**
-  - Primary visible controls: `Test Name (optional)`, `Duration (minutes)`, `Enable Negative Marking (-0.25)`, and `Start Test`.
-  - Under collapsed **`▸ Advanced Settings`** (with small badge when any option differs from default, and an `(i)` tooltip / mobile tap-to-expand description on each setting):
+- **Primary `Test Configuration` controls & collapsible `Advanced Settings` (default collapsed):**
+  - Primary visible controls: `Test Name (optional)`, `Duration (minutes)`, `Enable Negative Marking (-0.25)` *(default: `true`)*, **`Strict exam clock`** *(default: `false` / OFF — short inline hint below + pinned `(i)` tooltip with full explanation)*, and `Start Test`.
+    - **`Strict exam clock` ON (Real Exam Mode):** Timer keeps running if tab is closed or `Resume Later` is chosen; auto-submits at `00:00:00` with no overtime allowed.
+    - **`Strict exam clock` OFF (Default — Flexible Practice Mode):** Timer pauses if tab is closed/crashed or `Resume Later` is chosen; at `00:00:00`, prompts user with **`Submit Test`** vs **`Continue in Overtime`**, recording overtime separately until submitted.
+  - Under collapsed **`▸ Advanced Settings`** (symmetrical 2×2 grid, small badge when any option differs from default, pinned `(i)` tooltip on each setting):
     - `Allow custom "Other" answer on MCQs` — **default: `true` (ON)**
     - `Enable Keyboard Shortcuts` — **default: `false` (OFF)** *(so exam candidates don't build habits that don't exist in the real GSSSB/GPSSB portal)*
     - `Shuffle Questions` — **default: `false` (OFF)**
     - `Shuffle Options` — **default: `false` (OFF)**
-    - `Pause timer if tab is closed / crashed` — **default: `false` (OFF)** *(strict continuous wall-clock by default; when ON, reopening after closing/crashing preserves exact remaining time without adding a Pause button inside `/test`)*
 - **AI Prompt UX (universal, zero restrictions):**
   - Do **not** restrict users with language dropdowns or feature checkboxes.
   - Keep **one universal, copy-pasteable Output Format Prompt** designed to be appended right after whatever the user asks the AI (any topic, any language, any difficulty, any count), including optional `explanation` and `topic` fields.
@@ -90,8 +91,10 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 - `config.enableKeyboardShortcuts?: boolean` *(default `false`)*
 - `config.shuffleQuestions?: boolean` *(default `false`)*
 - `config.shuffleOptions?: boolean` *(default `false`)*
-- `config.pauseOnClose?: boolean` *(default `false` — when `true`, preserves `timeRemainingSec` across tab close/crash)*
-- `wasPausedOrResumed?: boolean` *(optional flag powering a subtle notice tag on Result Page and AI `.md` summary when an attempt was paused/resumed)*
+- `config.strictExamClock?: boolean` *(default `false` — replaces `pauseOnClose` with Option A clean break; `true` = continuous clock + auto-submit, `false` = pause on close/crash + optional overtime at `00:00:00`)*
+- `overtimeSec?: number` *(default `0` — tracks elapsed overtime separately so `timeRemainingSec === -1` stays reserved as the legacy "unknown time" sentinel)*
+- `overtimeAccepted?: boolean` *(default `false` — on `SessionState` / `InProgressDraft`; distinguishes undecided `Time Up` prompt from active overtime)*
+- `wasPausedOrResumed?: boolean` *(optional flag powering a subtle notice tag on Result Page, `Recent Attempts`, and AI `.md` summary when an attempt was paused/resumed — kept separate from overtime badges)*
 
 ---
 
@@ -278,6 +281,38 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 - [x] Improve **mobile `/#/test` header layout (375px)** so long quiz titles don't truncate down to `"Stage..."` (compact 2-row header on `< sm`, single-row `h-14` preserved on `sm+`).
 - [x] Tighten **mobile `Submit Test?` summary cards (375px)** so `"Not Answered"` and `"Marked Only"` / `"Marked (No Answer)"` sit cleanly on a single line with balanced heights.
 
+#### 4D. `Strict exam clock` & Overtime Mode (Replaces `pauseOnClose`, Option A Clean Break)
+- [x] **Replace `config.pauseOnClose` with primary toggle `config.strictExamClock` (default: `false` / OFF — Option A clean break, no legacy `pauseOnClose` migration):**
+  - Move **`Strict exam clock`** outside **Advanced Settings** on `HomeView.vue` (returning Advanced Settings to a clean 2×2 grid of 4 options).
+  - Add short inline description below the label in small muted text + full explanation in a pinned hover/tap **`(i)`** tooltip.
+  - **`Strict exam clock: ON`:** Keeps running across tab closes & `Resume Later`; auto-submits at `00:00:00` with no overtime allowed.
+  - **`Strict exam clock: OFF` (default):** Pauses across tab closes/crashes & `Resume Later`; prompts `Submit Test` vs `Continue in Overtime` at `00:00:00` (background tab switches while open still use `endsAt` with zero drift).
+- [x] **Separate overtime data model (preserves `-1` legacy sentinel on `timeRemainingSec`):**
+  - Add `overtimeSec?: number` (default `0`) on `SessionState`, `ExportedResultPayload`, `HistoryEntry`, and `InProgressDraft`.
+  - Add `overtimeAccepted?: boolean` (default `false`) on `SessionState` and `InProgressDraft`.
+  - Reconstruct `endsAt = Date.now() - overtimeSec * 1000` on resume when already in overtime (`overtimeAccepted && overtimeSec > 0`) so overtime resumes at the exact second.
+  - Add shared `computeTotalTimeSpentSec(durationMin, timeRemainingSec, overtimeSec)` helper in `src/lib/resultAnalytics.ts`.
+  - Keep `wasPausedOrResumed` strictly for pauses/resumes (do **not** trigger it solely for entering overtime).
+- [x] **In-test `Time's Up!` modal & Overtime UI (`TestView.vue`, `TimeUpDialog.vue`, `HeaderBar.vue`, `QuestionDisplay.vue`, `InstructionsDialog.vue`, `SubmitConfirmationDialog.vue`):**
+  - Create non-dismissible **`TimeUpDialog.vue`** (no Escape / outside-click close) with **`Submit Test`** (`timeRemainingSec: 0, overtimeSec: 0`) and **`Continue in Overtime`** (`overtimeAccepted = true, endsAt = Date.now()`). Pause `questionStartedAt` while open; reopen automatically if tab is closed while undecided (`timeRemainingSec === 0 && !overtimeAccepted`).
+  - Handle **`Submit Test?` open at `00:00:00` without stacking modals:**
+    - `strictExamClock: true`: auto-close `Submit Test?` and auto-submit immediately.
+    - `strictExamClock: false`, already in overtime: overtime keeps ticking smoothly behind `Submit Test?`.
+    - `strictExamClock: false`, undecided: pause quietly at `00:00:00` (`Final Submit` records `overtimeSec: 0`; `Return to Test` opens `Time's Up!`).
+  - Auto-close `InstructionsDialog` / mobile `PaletteDrawer` if open when `Time's Up!` triggers; background tab returning past `00:00:00` (before accepting overtime) opens `Time's Up!` with `overtimeSec: 0`.
+  - In `HeaderBar.vue`, show orange **`+HH:MM:SS`** pill (`aria-label="Overtime elapsed"`) once `overtimeAccepted` is `true`, and scope `isLowTime` to `timeRemainingSec <= 300 && !overtimeAccepted`.
+  - Show a subtle, non-blocking inline overtime notice strip above the question content once in overtime (*"Overtime mode — configured N min limit reached. Click End Test when done."*).
+  - Update `InstructionsDialog.vue` bullet #2 dynamically and add a 1-line overtime note in `SubmitConfirmationDialog.vue` when `overtimeSec > 0`.
+- [x] **Home Recovery Modal & `Recent Attempts` (`HomeView.vue`, `RecentAttempts.vue`, `quizHistory.ts`):**
+  - `strictExamClock: true` → 2 states only (*In Progress* live deadline / *Time Expired*).
+  - `strictExamClock: false` → 4 states (*Instructions not started*, *Paused mid-test*, *Time Limit Reached / `Time Up` draft*, *Paused in Overtime / `Overtime +MM:SS` + `Paused` draft*).
+  - Persist `overtimeSec` and `overtimeAccepted` in `saveDraft`, `saveOrUpdateAttempt`, and `stashActiveSessionIfAny()`.
+  - Show subtle **`+Xm Ys overtime`** badge on completed entries when `overtimeSec > 0`; preserve `strictExamClock` on **Retake** and **Retry** (scaling Retry duration from configured `duration`, never `duration + overtime`).
+- [x] **Result Page, Standalone HTML & AI `.md` Export (`ResultReport.vue`, `ResultView.vue`, `src/standalone/main.ts`, `exportAiReport.ts`):**
+  - Show total `Time Spent` (`of N min, +Xm Ys overtime`) + subtle **`+Xm Ys overtime`** pill under the title when `overtimeSec > 0`.
+  - Forward & restore `overtimeSec` and `strictExamClock` in `exportInteractiveHtml`, `exportStandaloneUpdatedHtml`, and `src/standalone/main.ts`.
+  - In `exportAiReport.ts`: keep **no extra Slowest Questions section** — include `- **Time Spent:** ... (incl. ... overtime)` and `- **Overtime Used:** ...` alongside existing per-question `**Time Spent:**`, plus a concise overtime-pacing cue in `AI Tutor Instructions`.
+
 ---
 
 ### Stage 5 — Future Backlog
@@ -328,3 +363,5 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 | 2026-12-22 | Finalized **4A** plan: added 5th Advanced Setting **`Pause timer if tab is closed / crashed`** (default **`false` / OFF** for strict continuous exam timing; when ON, restores persisted `timeRemainingSec` on reopen with zero Pause button inside `/test`), added subtle paused/resumed badge on Home `Recent Attempts` / Result Page / AI `.md` summary, and added accessible `(i)` hover+tap tooltips explaining all 5 Advanced Settings in plain language. |
 | 2026-12-22 | Completed **Stage 4A & 4C**: implemented `config.pauseOnClose` (default `OFF`, fresh-boot restore on `/test` & Home without losing `endsAt` drift protection while open), live-ticking `In-Progress Session Detected` / `Test Time Expired` recovery modal with 3 options (`Resume Test`, `Resume Later`, `Discard & Start New`), separate `quizDrafts` storage (up to 5 drafts, immune to `Clear History`, auto-stashing unsaved active sessions on `RecentAttempts` clicks), `Timer paused / resumed` / `Resumed` badges + AI `.md` `Timer Note`, pinned `(i)` tooltips for all 5 Advanced Settings (working even before loading a quiz), 2-row compact mobile Test header (`HeaderBar.vue`), and single-line mobile `Submit Test?` summary cards (`SubmitConfirmationDialog.vue`). Verified via `type-check`, `lint`, `build`, 7/7 draft/export assertions, and live Chrome QA (fixed desktop tooltip pin/column alignment and mobile recovery modal grid overflow). |
 | 2026-12-22 | Subjective grading UX polish: renamed `Recent Attempts` badge from `"N pending"` to **`"N to grade"`** with tooltip; updated `resultAnalytics.ts`, `ResultReport.vue`, `exportAiReport.ts`, and `quizHistory.ts` so blank/skipped subjective and empty `"Other"` responses are treated as **Unattempted (0 marks)** (recomputing `localStorage` summaries on load; no legacy blank-graded exception). |
+| 2026-12-24 | Planned **Stage 4D (`Strict exam clock` & Overtime Mode)**: merged `pauseOnClose` + `allowOvertime` into a single primary toggle **`Strict exam clock`** (moved outside Advanced Settings, **default `OFF`**, Option A clean break with no legacy `pauseOnClose` migration), restoring Advanced Settings to a 2×2 grid; documented `overtimeSec`/`overtimeAccepted` model (preserving `-1` sentinel), non-dismissible `Time's Up!` modal, non-stacking `Submit Test?` behavior, 4 flexible / 2 strict recovery & draft states, inline overtime bar + orange `+HH:MM:SS` pill, distinct overtime vs resumed badges, Result/HTML forwarding, and lean AI `.md` overtime stats (no extra Slowest Questions section). |
+| 2026-12-24 | Completed **Stage 4D (`Strict exam clock` & Overtime Mode)**: removed `pauseOnClose` cleanly (zero stray references), added primary `Strict exam clock` toggle (default `OFF`, short hint + pinned `(i)` tooltip) & restored 2×2 Advanced Settings, added `overtimeSec`/`overtimeAccepted` + `computeTotalTimeSpentSec`, created non-dismissible `TimeUpDialog.vue` (`hideCloseButton` on `DialogContent`), updated `useTimer`, `HeaderBar` (`+HH:MM:SS`), `QuestionDisplay` overtime banner, `InstructionsDialog`, `SubmitConfirmationDialog`, `HomeView` 2-strict/4-flexible recovery modal, `RecentAttempts` (`Time Up` / `Overtime` / `Paused` drafts & `+Xm Ys overtime` completed badge), `ResultReport`/`ResultView`/`standalone/main.ts`, and `exportAiReport.ts`. Verified via `type-check`, `lint`, `build`, 8/8 logic assertions, and live 1-min Chrome QA (fixed Result KPI spacing/color, `1 minute` singularization, and crisp mobile Submit overtime line). |

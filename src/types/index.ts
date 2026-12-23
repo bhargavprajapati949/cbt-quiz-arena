@@ -45,7 +45,7 @@ export interface SessionConfig {
   enableKeyboardShortcuts?: boolean;
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
-  pauseOnClose?: boolean;
+  strictExamClock?: boolean;
 }
 
 // 5. Pinia State Model
@@ -61,6 +61,8 @@ export interface SessionState {
   attempts: Record<string | number, AttemptRecord>;
   currentIndex: number;
   timeRemainingSec: number;
+  overtimeSec?: number;
+  overtimeAccepted?: boolean;
 }
 
 // 6. Standalone Interactive HTML Export Payload
@@ -69,6 +71,7 @@ export interface ExportedResultPayload {
   exportedAt: string;
   isDarkMode: boolean;
   timeRemainingSec?: number;
+  overtimeSec?: number;
   wasPausedOrResumed?: boolean;
   config: SessionConfig;
   questions: RawQuestion[];
@@ -97,6 +100,7 @@ export interface HistoryEntry {
   questions: RawQuestion[];
   attempts: Record<string | number, AttemptRecord>;
   timeRemainingSec: number;
+  overtimeSec?: number;
   summary: HistorySummary;
 }
 
@@ -110,6 +114,8 @@ export interface InProgressDraft {
   attempts: Record<string | number, AttemptRecord>;
   currentIndex: number;
   timeRemainingSec: number;
-  endsAt?: number; // Defined only when pauseOnClose is false (strict exam clock)
+  overtimeSec?: number;
+  overtimeAccepted?: boolean;
+  endsAt?: number; // Defined only when strictExamClock is true
   answeredCount: number;
 }

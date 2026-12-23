@@ -4,32 +4,97 @@ import { createAttemptId, useQuizHistoryStore } from '../stores/quizHistory';
 import { useCbtEngine } from './useCbtEngine';
 import { useRouter } from 'vue-router';
 
-// Module-level boot marker so reopening a closed tab with pauseOnClose enabled
-// restores timeRemainingSec once, while tab switches in an open tab keep using endsAt.
+// Module-level boot marker so reopening a closed tab with flexible mode (strictExamClock off)
+// restores saved remaining/overtime once, while tab switches in an open tab keep using endsAt.
 let hasBootedThisPageLoad = false;
 
 export function useTimer() {
   const store = useTestSessionStore();
   const historyStore = useQuizHistoryStore();
-  const { stopQuestionTimer } = useCbtEngine();
+  const { startQuestionTimer, pauseQuestionTimer, stopQuestionTimer } = useCbtEngine();
   const router = useRouter();
   const timer = ref<number | null>(null);
   let listenersAttached = false;
 
+  const stopTimer = () => {
+    if (timer.value) {
+      clearInterval(timer.value);
+      timer.value = null;
+    }
+    detachListeners();
+  };
+
+  const openTimeUpPrompt = () => {
+    store.timeRemainingSec = 0;
+    store.endsAt = undefined;
+    stopTimer();
+    pauseQuestionTimer();
+    // Do not stack a second modal over Submit Test?; Return to Test will open Time's Up!.
+    if (!store.isSubmitDialogOpen) {
+      store.isInstructionsOpen = false;
+      store.isTimeUpDialogOpen = true;
+    }
+  };
+
+  const submitTest = () => {
+    stopQuestionTimer();
+    stopTimer();
+    store.isCompleted = true;
+    store.isSubmitDialogOpen = false;
+    store.isInstructionsOpen = false;
+    store.isTimeUpDialogOpen = false;
+    store.endsAt = undefined;
+    if (!store.currentAttemptId) {
+      store.currentAttemptId = createAttemptId();
+    }
+    historyStore.saveOrUpdateAttempt({
+      id: store.currentAttemptId,
+      config: store.config,
+      questions: store.questions,
+      attempts: store.attempts,
+      timeRemainingSec: store.timeRemainingSec,
+      overtimeSec: store.overtimeAccepted ? store.overtimeSec : 0,
+      wasPausedOrResumed: store.wasPausedOrResumed,
+    });
+    router.push('/result');
+  };
+
   const syncRemainingTime = () => {
     if (!store.isActive || store.isCompleted || !store.hasSeenInstructions) return;
+    if (!store.config.strictExamClock && store.isTimeUpDialogOpen) return;
 
     if (!store.endsAt) {
-      store.endsAt = Date.now() + Math.max(0, store.timeRemainingSec) * 1000;
+      if (!store.config.strictExamClock && store.overtimeAccepted) {
+        store.endsAt = Date.now() - Math.max(0, store.overtimeSec) * 1000;
+      } else if (!store.config.strictExamClock && store.timeRemainingSec <= 0) {
+        openTimeUpPrompt();
+        return;
+      } else {
+        store.endsAt = Date.now() + Math.max(0, store.timeRemainingSec) * 1000;
+      }
     }
 
-    const remaining = Math.max(0, Math.round((store.endsAt - Date.now()) / 1000));
-    store.timeRemainingSec = remaining;
+    const deltaMs = store.endsAt - Date.now();
+    if (deltaMs > 0) {
+      store.timeRemainingSec = Math.max(0, Math.round(deltaMs / 1000));
+      store.overtimeSec = 0;
+      return;
+    }
 
-    if (remaining <= 0) {
+    store.timeRemainingSec = 0;
+
+    if (store.config.strictExamClock) {
       stopTimer();
       submitTest();
+      return;
     }
+
+    if (store.overtimeAccepted) {
+      store.overtimeSec = Math.max(0, Math.round(-deltaMs / 1000));
+      return;
+    }
+
+    openTimeUpPrompt();
   };
 
   const handleVisibilityOrFocus = () => {
@@ -57,15 +122,22 @@ export function useTimer() {
       return;
     }
 
-    if (!hasBootedThisPageLoad && store.config.pauseOnClose && store.endsAt) {
-      // Fresh page load after tab close/crash: ignore stale wall-clock deadline.
-      store.endsAt = Date.now() + Math.max(0, store.timeRemainingSec) * 1000;
-      store.wasPausedOrResumed = true;
+    if (!hasBootedThisPageLoad && !store.config.strictExamClock) {
+      // Fresh page load after tab close/crash in flexible mode: ignore stale wall-clock deadline.
+      if (store.overtimeAccepted && store.endsAt) {
+        store.endsAt = Date.now() - Math.max(0, store.overtimeSec) * 1000;
+        store.wasPausedOrResumed = true;
+      } else if (store.endsAt && store.timeRemainingSec > 0) {
+        store.endsAt = Date.now() + Math.max(0, store.timeRemainingSec) * 1000;
+        store.wasPausedOrResumed = true;
+      } else if (store.endsAt && store.timeRemainingSec <= 0 && !store.overtimeAccepted) {
+        store.endsAt = undefined;
+      }
     }
     hasBootedThisPageLoad = true;
 
     syncRemainingTime();
-    if (store.isCompleted) return;
+    if (store.isCompleted || store.isTimeUpDialogOpen) return;
 
     attachListeners();
     timer.value = window.setInterval(() => {
@@ -73,31 +145,14 @@ export function useTimer() {
     }, 1000);
   };
 
-  const stopTimer = () => {
-    if (timer.value) {
-      clearInterval(timer.value);
-      timer.value = null;
-    }
-    detachListeners();
-  };
-
-  const submitTest = () => {
-    stopQuestionTimer();
-    stopTimer();
-    store.isCompleted = true;
-    store.endsAt = undefined;
-    if (!store.currentAttemptId) {
-      store.currentAttemptId = createAttemptId();
-    }
-    historyStore.saveOrUpdateAttempt({
-      id: store.currentAttemptId,
-      config: store.config,
-      questions: store.questions,
-      attempts: store.attempts,
-      timeRemainingSec: store.timeRemainingSec,
-      wasPausedOrResumed: store.wasPausedOrResumed,
-    });
-    router.push('/result');
+  const continueInOvertime = () => {
+    store.isTimeUpDialogOpen = false;
+    store.timeRemainingSec = 0;
+    store.overtimeAccepted = true;
+    store.endsAt =
+      store.overtimeSec > 0 ? Date.now() - store.overtimeSec * 1000 : Date.now();
+    startQuestionTimer();
+    startTimer();
   };
 
   onUnmounted(() => {
@@ -108,5 +163,6 @@ export function useTimer() {
     startTimer,
     stopTimer,
     submitTest,
+    continueInOvertime,
   };
 }

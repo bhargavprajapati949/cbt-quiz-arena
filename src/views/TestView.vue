@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useTimer } from '@/composables/useTimer'
@@ -9,6 +9,7 @@ import ActionBar from '@/components/layout/ActionBar.vue'
 import QuestionDisplay from '@/components/test/QuestionDisplay.vue'
 import PaletteDrawer from '@/components/test/PaletteDrawer.vue'
 import InstructionsDialog from '@/components/test/InstructionsDialog.vue'
+import TimeUpDialog from '@/components/test/TimeUpDialog.vue'
 
 const store = useTestSessionStore()
 const router = useRouter()
@@ -25,6 +26,15 @@ const {
 const isPaletteOpen = ref(false)
 const isInitialInstructions = ref(false)
 
+watch(
+  () => store.isTimeUpDialogOpen,
+  (open) => {
+    if (open) {
+      isPaletteOpen.value = false
+    }
+  }
+)
+
 const handleBeginFromInstructions = () => {
   store.hasSeenInstructions = true
   store.isInstructionsOpen = false
@@ -34,7 +44,7 @@ const handleBeginFromInstructions = () => {
 }
 
 const handleVisibilityChange = () => {
-  if (!store.hasSeenInstructions || store.isCompleted) return
+  if (!store.hasSeenInstructions || store.isCompleted || store.isTimeUpDialogOpen) return
   if (document.hidden) {
     pauseQuestionTimer()
   } else {
@@ -44,7 +54,14 @@ const handleVisibilityChange = () => {
 
 const handleKeyDown = (event: KeyboardEvent) => {
   if (!store.config.enableKeyboardShortcuts) return
-  if (store.isInstructionsOpen || store.isSubmitDialogOpen || store.isCompleted) return
+  if (
+    store.isInstructionsOpen ||
+    store.isSubmitDialogOpen ||
+    store.isTimeUpDialogOpen ||
+    store.isCompleted
+  ) {
+    return
+  }
   if (event.metaKey || event.ctrlKey || event.altKey) return
 
   const target = event.target as HTMLElement | null
@@ -139,6 +156,7 @@ onUnmounted(() => {
       :is-initial="isInitialInstructions"
       @begin="handleBeginFromInstructions"
     />
+    <TimeUpDialog />
 
     <div class="flex flex-1 overflow-hidden">
       <!-- Main Question Area -->

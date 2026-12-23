@@ -66,10 +66,15 @@ const handleAction = () => {
           </h3>
           <ol class="list-decimal list-inside space-y-1 text-muted-foreground leading-relaxed">
             <li>
-              Total duration of this test is <strong class="text-foreground">{{ store.config.duration }} minutes</strong> ({{ store.questions.length }} questions).
+              Total duration of this test is <strong class="text-foreground">{{ store.config.duration }} {{ store.config.duration === 1 ? 'minute' : 'minutes' }}</strong> ({{ store.questions.length }} {{ store.questions.length === 1 ? 'question' : 'questions' }}).
             </li>
             <li>
-              The countdown timer in the top bar shows the remaining time. When it reaches <strong class="text-foreground">00:00:00</strong>, your test will be submitted automatically.
+              <template v-if="store.config.strictExamClock">
+                The countdown timer in the top bar shows the remaining time. When it reaches <strong class="text-foreground">00:00:00</strong>, your test will be submitted automatically. Closing the tab or choosing Resume Later does <strong class="text-foreground">not</strong> pause the timer.
+              </template>
+              <template v-else>
+                The countdown timer in the top bar shows the remaining time. When it reaches <strong class="text-foreground">00:00:00</strong>, you can choose to <strong class="text-foreground">Submit Test</strong> or <strong class="text-foreground">Continue in Overtime</strong>. Closing the tab or choosing Resume Later pauses your timer.
+              </template>
               <span v-if="isInitial"> The timer starts only after you click <strong>I Understand — Begin Test</strong>.</span>
             </li>
             <li>

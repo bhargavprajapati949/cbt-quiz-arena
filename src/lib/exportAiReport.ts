@@ -4,6 +4,7 @@ import {
   buildQuestionReviews,
   computeScoringResult,
   computeTopicBreakdown,
+  computeTotalTimeSpentSec,
   formatDurationSec,
   getOutcomeCategory,
   type QuestionReview,
@@ -19,6 +20,7 @@ export interface AiReportInput {
   attempts: Record<string | number, AttemptRecord>
   manualScores?: Record<string | number, number | undefined>
   timeRemainingSec?: number
+  overtimeSec?: number
   wasPausedOrResumed?: boolean
 }
 
@@ -46,7 +48,8 @@ const formatOutcomeTag = (review: QuestionReview, enableNegativeMarking: boolean
  * and targeted follow-up quiz generation.
  */
 export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Date()): string {
-  const { config, questions, attempts, manualScores, timeRemainingSec } = input
+  const { config, questions, attempts, manualScores, timeRemainingSec, overtimeSec } = input
+  const safeOvertimeSec = typeof overtimeSec === 'number' && overtimeSec > 0 ? overtimeSec : 0
   const scoring = computeScoringResult(questions, attempts, config.enableNegativeMarking, manualScores)
   const reviews = buildQuestionReviews(questions, attempts, manualScores)
   const topicBreakdown = computeTopicBreakdown(reviews)
@@ -61,11 +64,15 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
   const unattemptedQs = reviews.filter((r) => getOutcomeCategory(r) === 'unattempted').map((r) => `Q${r.index + 1}`)
   const markedQs = reviews.filter((r) => r.isMarkedForReview).map((r) => `Q${r.index + 1}`)
 
+  const overtimeInstruction = safeOvertimeSec > 0
+    ? ' Note that the student continued into **overtime** — review per-question times alongside mistakes to highlight pacing bottlenecks.'
+    : ''
+
   const summaryLines = [
     '# Quiz Performance Summary',
     '',
     '> **AI Tutor Instructions:**',
-    '> Review the student\'s quiz results below. Identify weak concepts, mistake patterns, and areas where the student skipped or marked questions for review. Briefly explain the correct reasoning for incorrect/unattempted questions, then offer to generate a targeted follow-up quiz in **CBT Quiz Arena JSON format** (`title`, `duration`, `questions` with `id`, `question`, `options`, `answer`).',
+    `> Review the student's quiz results below. Identify weak concepts, mistake patterns, and areas where the student skipped or marked questions for review.${overtimeInstruction} Briefly explain the correct reasoning for incorrect/unattempted questions, then offer to generate a targeted follow-up quiz in **CBT Quiz Arena JSON format** (\`title\`, \`duration\`, \`questions\` with \`id\`, \`question\`, \`options\`, \`answer\`).`,
     '',
     '## 1. Test Summary',
     `- **Test Name:** ${config.title || 'Quiz'}`,
@@ -74,10 +81,15 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
 
   if (config.duration > 0) {
     summaryLines.push(`- **Duration Configured:** ${config.duration} min`)
-    if (typeof timeRemainingSec === 'number' && timeRemainingSec >= 0) {
-      const usedSec = Math.max(0, config.duration * 60 - timeRemainingSec)
-      summaryLines.push(`- **Time Spent:** ${formatDurationSec(usedSec)}`)
+    const usedSec = computeTotalTimeSpentSec(config.duration, timeRemainingSec, safeOvertimeSec)
+    if (usedSec !== null) {
+      const overtimeNote = safeOvertimeSec > 0 ? ` (incl. ${formatDurationSec(safeOvertimeSec)} overtime)` : ''
+      summaryLines.push(`- **Time Spent:** ${formatDurationSec(usedSec)}${overtimeNote}`)
     }
+  }
+
+  if (safeOvertimeSec > 0) {
+    summaryLines.push(`- **Overtime Used:** ${formatDurationSec(safeOvertimeSec)}`)
   }
 
   if (input.wasPausedOrResumed) {

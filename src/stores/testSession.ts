@@ -42,7 +42,7 @@ const createDefaultConfig = (): SessionConfig => ({
   enableKeyboardShortcuts: false,
   shuffleQuestions: false,
   shuffleOptions: false,
-  pauseOnClose: false,
+  strictExamClock: false,
 });
 
 export const useTestSessionStore = defineStore('testSession', () => {
@@ -57,6 +57,8 @@ export const useTestSessionStore = defineStore('testSession', () => {
   const attempts = ref<Record<string | number, AttemptRecord>>({});
   const currentIndex = ref<number>(0);
   const timeRemainingSec = ref<number>(0);
+  const overtimeSec = ref<number>(0);
+  const overtimeAccepted = ref<boolean>(false);
 
   // Dark mode – persisted and synced to <html class="dark">
   const savedTheme = safeStorageGet('theme');
@@ -74,6 +76,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
   // UI-only dialog controls (never persisted)
   const isSubmitDialogOpen = ref<boolean>(false);
   const isInstructionsOpen = ref<boolean>(false);
+  const isTimeUpDialogOpen = ref<boolean>(false);
 
   // Sync dark class to document root whenever isDarkMode changes
   watch(isDarkMode, (val) => {
@@ -142,8 +145,11 @@ export const useTestSessionStore = defineStore('testSession', () => {
     attempts.value = {};
     currentIndex.value = 0;
     timeRemainingSec.value = 0;
+    overtimeSec.value = 0;
+    overtimeAccepted.value = false;
     isSubmitDialogOpen.value = false;
     isInstructionsOpen.value = false;
+    isTimeUpDialogOpen.value = false;
     safeStorageRemove('testSession');
   };
 
@@ -159,16 +165,19 @@ export const useTestSessionStore = defineStore('testSession', () => {
     attempts,
     currentIndex,
     timeRemainingSec,
+    overtimeSec,
+    overtimeAccepted,
     isDarkMode,
     fontScale,
     isSubmitDialogOpen,
     isInstructionsOpen,
+    isTimeUpDialogOpen,
     sessionStats,
     clearSession,
   };
 }, {
   persist: {
     storage: safePiniaStorage,
-    omit: ['isSubmitDialogOpen', 'isInstructionsOpen', 'fontScale'],
+    omit: ['isSubmitDialogOpen', 'isInstructionsOpen', 'isTimeUpDialogOpen', 'fontScale'],
   }
 });

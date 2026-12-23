@@ -7,15 +7,20 @@ import { Timer, FileText, Moon, Sun, LogOut, Info } from 'lucide-vue-next'
 
 const store = useTestSessionStore()
 
+const isOvertime = computed(
+  () => Boolean(!store.config.strictExamClock && store.overtimeAccepted)
+)
+
 const formattedTime = computed(() => {
-  const total = store.timeRemainingSec
+  const total = isOvertime.value ? store.overtimeSec : store.timeRemainingSec
   const hours = Math.floor(total / 3600)
   const minutes = Math.floor((total % 3600) / 60)
   const seconds = total % 60
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  const clock = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  return isOvertime.value ? `+${clock}` : clock
 })
 
-const isLowTime = computed(() => store.timeRemainingSec <= 300)
+const isLowTime = computed(() => !isOvertime.value && store.timeRemainingSec <= 300)
 
 const toggleDarkMode = () => {
   store.isDarkMode = !store.isDarkMode
@@ -86,10 +91,12 @@ const fontLabelMap: Record<FontScale, string> = {
         <div
           v-if="store.isActive && !store.isCompleted"
           class="flex items-center gap-1 rounded-md border px-2 py-1 transition-colors"
-          :class="isLowTime
-            ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
-            : 'border-border bg-background'"
-          aria-label="Time remaining"
+          :class="isOvertime
+            ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:border-orange-600 dark:text-orange-300'
+            : isLowTime
+              ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
+              : 'border-border bg-background'"
+          :aria-label="isOvertime ? 'Overtime elapsed' : 'Time remaining'"
         >
           <Timer class="h-3.5 w-3.5 shrink-0" />
           <span class="text-xs font-mono font-bold tabular-nums">{{ formattedTime }}</span>
@@ -203,10 +210,12 @@ const fontLabelMap: Record<FontScale, string> = {
         <div
           v-if="store.isActive && !store.isCompleted"
           class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors"
-          :class="isLowTime
-            ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
-            : 'border-border'"
-          aria-label="Time remaining"
+          :class="isOvertime
+            ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:border-orange-600 dark:text-orange-300'
+            : isLowTime
+              ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
+              : 'border-border'"
+          :aria-label="isOvertime ? 'Overtime elapsed' : 'Time remaining'"
         >
           <Timer class="h-4 w-4 shrink-0" />
           <span class="text-sm font-mono font-bold tabular-nums">{{ formattedTime }}</span>

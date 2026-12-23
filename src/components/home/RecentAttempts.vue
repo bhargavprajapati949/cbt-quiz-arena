@@ -30,8 +30,10 @@ import {
   Play,
   RotateCcw,
   Star,
+  Timer,
   Trash2,
 } from 'lucide-vue-next'
+import { formatDurationSec } from '@/lib/resultAnalytics'
 
 const historyStore = useQuizHistoryStore()
 const sessionStore = useTestSessionStore()
@@ -53,7 +55,7 @@ const nowMs = ref<number>(Date.now())
 let draftTicker: number | null = null
 
 const hasLiveStrictDraft = computed(() =>
-  drafts.value.some((d) => !d.config.pauseOnClose && d.hasSeenInstructions && Boolean(d.endsAt))
+  drafts.value.some((d) => Boolean(d.config.strictExamClock) && d.hasSeenInstructions && Boolean(d.endsAt))
 )
 
 const stopDraftTicker = () => {
@@ -113,7 +115,7 @@ const formatDeadline = (endsAt: number): string => {
 }
 
 const getDraftRemainingSec = (draft: InProgressDraft): number => {
-  if (!draft.hasSeenInstructions || draft.config.pauseOnClose || !draft.endsAt) {
+  if (!draft.hasSeenInstructions || !draft.config.strictExamClock || !draft.endsAt) {
     return Math.max(0, draft.timeRemainingSec)
   }
   return Math.max(0, Math.round((draft.endsAt - nowMs.value) / 1000))
@@ -122,9 +124,26 @@ const getDraftRemainingSec = (draft: InProgressDraft): number => {
 const isDraftExpired = (draft: InProgressDraft): boolean => {
   return (
     draft.hasSeenInstructions &&
-    !draft.config.pauseOnClose &&
+    Boolean(draft.config.strictExamClock) &&
     Boolean(draft.endsAt) &&
     getDraftRemainingSec(draft) <= 0
+  )
+}
+
+const isDraftTimeUpUndecided = (draft: InProgressDraft): boolean => {
+  return (
+    draft.hasSeenInstructions &&
+    !draft.config.strictExamClock &&
+    draft.timeRemainingSec <= 0 &&
+    !draft.overtimeAccepted
+  )
+}
+
+const isDraftOvertime = (draft: InProgressDraft): boolean => {
+  return (
+    draft.hasSeenInstructions &&
+    !draft.config.strictExamClock &&
+    Boolean(draft.overtimeAccepted)
   )
 }
 
@@ -137,9 +156,13 @@ const stripRetrySuffix = (title?: string): string => {
 const stashActiveSessionIfAny = () => {
   if (!sessionStore.isActive || sessionStore.isCompleted) return
   const id = sessionStore.currentAttemptId || createAttemptId()
-  const isPaused = Boolean(sessionStore.config.pauseOnClose && sessionStore.hasSeenInstructions)
+  const isStrict = Boolean(sessionStore.config.strictExamClock)
+  const isPaused =
+    !isStrict &&
+    sessionStore.hasSeenInstructions &&
+    (sessionStore.timeRemainingSec > 0 || Boolean(sessionStore.overtimeAccepted))
   const remaining =
-    !sessionStore.config.pauseOnClose && sessionStore.hasSeenInstructions && sessionStore.endsAt
+    isStrict && sessionStore.hasSeenInstructions && sessionStore.endsAt
       ? Math.max(0, Math.round((sessionStore.endsAt - Date.now()) / 1000))
       : sessionStore.timeRemainingSec
   historyStore.saveDraft({
@@ -149,9 +172,11 @@ const stashActiveSessionIfAny = () => {
     attempts: sessionStore.attempts,
     currentIndex: sessionStore.currentIndex,
     timeRemainingSec: remaining,
+    overtimeSec: isStrict ? 0 : sessionStore.overtimeSec,
+    overtimeAccepted: !isStrict && Boolean(sessionStore.overtimeAccepted),
     hasSeenInstructions: sessionStore.hasSeenInstructions,
     wasPausedOrResumed: sessionStore.wasPausedOrResumed || isPaused,
-    endsAt: sessionStore.config.pauseOnClose ? undefined : sessionStore.endsAt,
+    endsAt: isStrict ? sessionStore.endsAt : undefined,
   })
 }
 
@@ -161,23 +186,30 @@ const resumeDraft = (draft: InProgressDraft) => {
     return
   }
   stashActiveSessionIfAny()
+  const isStrict = Boolean(draft.config.strictExamClock)
   const remaining = getDraftRemainingSec(draft)
-  const shouldMarkPaused = Boolean(draft.wasPausedOrResumed || (draft.config.pauseOnClose && draft.hasSeenInstructions))
+  const shouldMarkPaused = Boolean(
+    draft.wasPausedOrResumed ||
+    (!isStrict && draft.hasSeenInstructions && (remaining > 0 || Boolean(draft.overtimeAccepted)))
+  )
 
   sessionStore.currentAttemptId = draft.id
   sessionStore.isActive = true
   sessionStore.isCompleted = false
   sessionStore.hasSeenInstructions = draft.hasSeenInstructions
   sessionStore.wasPausedOrResumed = shouldMarkPaused
-  // Leave endsAt undefined when pauseOnClose is on so TestView computes a fresh deadline from remaining time.
-  sessionStore.endsAt = draft.config.pauseOnClose ? undefined : draft.endsAt
+  // Leave endsAt undefined in flexible mode so TestView restores exact remaining/overtime seconds.
+  sessionStore.endsAt = isStrict ? draft.endsAt : undefined
   sessionStore.config = clone(draft.config)
   sessionStore.questions = clone(draft.questions)
   sessionStore.attempts = clone(draft.attempts)
   sessionStore.currentIndex = Math.min(draft.currentIndex, Math.max(0, draft.questions.length - 1))
   sessionStore.timeRemainingSec = remaining
+  sessionStore.overtimeSec = !isStrict ? (draft.overtimeSec ?? 0) : 0
+  sessionStore.overtimeAccepted = !isStrict && Boolean(draft.overtimeAccepted)
   sessionStore.isSubmitDialogOpen = false
   sessionStore.isInstructionsOpen = false
+  sessionStore.isTimeUpDialogOpen = false
   historyStore.deleteDraft(draft.id)
   router.push('/test')
 }
@@ -195,8 +227,11 @@ const submitExpiredDraft = (draft: InProgressDraft) => {
   sessionStore.attempts = clone(draft.attempts)
   sessionStore.currentIndex = 0
   sessionStore.timeRemainingSec = 0
+  sessionStore.overtimeSec = 0
+  sessionStore.overtimeAccepted = false
   sessionStore.isSubmitDialogOpen = false
   sessionStore.isInstructionsOpen = false
+  sessionStore.isTimeUpDialogOpen = false
 
   historyStore.saveOrUpdateAttempt({
     id: draft.id,
@@ -204,6 +239,7 @@ const submitExpiredDraft = (draft: InProgressDraft) => {
     questions: draft.questions,
     attempts: draft.attempts,
     timeRemainingSec: 0,
+    overtimeSec: 0,
     wasPausedOrResumed: draft.wasPausedOrResumed,
   })
   historyStore.deleteDraft(draft.id)
@@ -238,8 +274,11 @@ const viewResult = (entry: HistoryEntry) => {
   sessionStore.attempts = clone(entry.attempts)
   sessionStore.currentIndex = 0
   sessionStore.timeRemainingSec = entry.timeRemainingSec
+  sessionStore.overtimeSec = entry.overtimeSec ?? 0
+  sessionStore.overtimeAccepted = (entry.overtimeSec ?? 0) > 0
   sessionStore.isSubmitDialogOpen = false
   sessionStore.isInstructionsOpen = false
+  sessionStore.isTimeUpDialogOpen = false
   router.push('/result')
 }
 
@@ -259,7 +298,7 @@ const retakeAttempt = (entry: HistoryEntry) => {
       enableKeyboardShortcuts: entry.config.enableKeyboardShortcuts ?? false,
       shuffleQuestions: entry.config.shuffleQuestions ?? false,
       shuffleOptions: entry.config.shuffleOptions ?? false,
-      pauseOnClose: entry.config.pauseOnClose ?? false,
+      strictExamClock: entry.config.strictExamClock ?? false,
     }
   )
   router.push('/test')
@@ -336,7 +375,9 @@ const confirmDeleteFavorite = () => {
         class="rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-colors"
         :class="isDraftExpired(draft)
           ? 'border-red-300/80 bg-red-50/40 dark:border-red-800/80 dark:bg-red-950/20'
-          : 'border-blue-300/80 bg-blue-50/40 dark:border-blue-800/70 dark:bg-blue-950/20'"
+          : (isDraftTimeUpUndecided(draft) || isDraftOvertime(draft))
+            ? 'border-orange-300/80 bg-orange-50/40 dark:border-orange-800/80 dark:bg-orange-950/20'
+            : 'border-blue-300/80 bg-blue-50/40 dark:border-blue-800/70 dark:bg-blue-950/20'"
       >
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -344,16 +385,38 @@ const confirmDeleteFavorite = () => {
               class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
               :class="isDraftExpired(draft)
                 ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
-                : 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'"
+                : isDraftTimeUpUndecided(draft)
+                  ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/70 dark:text-orange-300'
+                  : isDraftOvertime(draft)
+                    ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/70 dark:text-orange-300'
+                    : 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'"
             >
-              <Clock class="h-2.5 w-2.5" />
-              {{ isDraftExpired(draft) ? 'Time Expired' : 'In Progress' }}
+              <Timer
+                v-if="isDraftOvertime(draft) || isDraftTimeUpUndecided(draft)"
+                class="h-2.5 w-2.5"
+              />
+              <Clock
+                v-else
+                class="h-2.5 w-2.5"
+              />
+              <template v-if="isDraftExpired(draft)">
+                Time Expired
+              </template>
+              <template v-else-if="isDraftTimeUpUndecided(draft)">
+                Time Up
+              </template>
+              <template v-else-if="isDraftOvertime(draft)">
+                Overtime
+              </template>
+              <template v-else>
+                In Progress
+              </template>
             </span>
             <p class="text-sm font-semibold text-foreground truncate max-w-full">
               {{ draft.config.title || 'Quiz' }}
             </p>
             <span
-              v-if="draft.config.pauseOnClose && draft.hasSeenInstructions"
+              v-if="!draft.config.strictExamClock && draft.hasSeenInstructions && !isDraftTimeUpUndecided(draft)"
               class="inline-flex items-center gap-1 rounded-full bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 text-[10px] font-medium"
             >
               <PauseCircle class="h-2.5 w-2.5" />
@@ -369,6 +432,18 @@ const confirmDeleteFavorite = () => {
               Ended at {{ draft.endsAt ? formatDeadline(draft.endsAt) : '00:00' }}
             </span>
             <span
+              v-else-if="isDraftTimeUpUndecided(draft)"
+              class="whitespace-nowrap font-medium text-orange-700 dark:text-orange-300"
+            >
+              Choose Submit or Overtime
+            </span>
+            <span
+              v-else-if="isDraftOvertime(draft)"
+              class="whitespace-nowrap font-medium text-orange-700 dark:text-orange-300"
+            >
+              <strong class="font-mono">+{{ formatClock(draft.overtimeSec ?? 0) }}</strong> overtime
+            </span>
+            <span
               v-else-if="!draft.hasSeenInstructions"
               class="whitespace-nowrap font-medium text-foreground"
             >
@@ -379,7 +454,7 @@ const confirmDeleteFavorite = () => {
               class="whitespace-nowrap"
             >
               <strong class="font-mono font-medium text-foreground">{{ formatClock(getDraftRemainingSec(draft)) }}</strong> left
-              <template v-if="!draft.config.pauseOnClose && draft.endsAt">
+              <template v-if="draft.config.strictExamClock && draft.endsAt">
                 (until {{ formatDeadline(draft.endsAt) }})
               </template>
             </span>
@@ -397,6 +472,27 @@ const confirmDeleteFavorite = () => {
             <BarChart3 class="h-3.5 w-3.5" />
             Submit &amp; View Result
           </Button>
+          <template v-else-if="isDraftTimeUpUndecided(draft)">
+            <Button
+              type="button"
+              size="sm"
+              class="h-9 sm:h-8 text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white"
+              @click="submitExpiredDraft(draft)"
+            >
+              <BarChart3 class="h-3.5 w-3.5" />
+              Submit
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-9 sm:h-8 text-xs gap-1"
+              @click="resumeDraft(draft)"
+            >
+              <Timer class="h-3.5 w-3.5" />
+              Overtime
+            </Button>
+          </template>
           <Button
             v-else
             type="button"
@@ -405,7 +501,7 @@ const confirmDeleteFavorite = () => {
             @click="resumeDraft(draft)"
           >
             <Play class="h-3.5 w-3.5" />
-            Resume
+            {{ isDraftOvertime(draft) ? 'Resume Overtime' : 'Resume' }}
           </Button>
           <Button
             type="button"
@@ -454,6 +550,13 @@ const confirmDeleteFavorite = () => {
                 :title="`${entry.summary.pendingGrading} written/custom answer${entry.summary.pendingGrading === 1 ? '' : 's'} waiting for manual grading in View Result`"
               >
                 {{ entry.summary.pendingGrading }} to grade
+              </span>
+              <span
+                v-if="(entry.overtimeSec ?? 0) > 0"
+                class="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-medium text-orange-800 dark:bg-orange-950/60 dark:text-orange-300"
+              >
+                <Timer class="h-2.5 w-2.5" />
+                +{{ formatDurationSec(entry.overtimeSec ?? 0) }} overtime
               </span>
               <span
                 v-if="entry.wasPausedOrResumed"

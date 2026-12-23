@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useTimer } from '@/composables/useTimer'
+import { formatDurationSec } from '@/lib/resultAnalytics'
 import {
   Dialog,
   DialogContent,
@@ -10,10 +12,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { CheckCircle2, XCircle, Clock, HelpCircle, Send, ArrowLeft } from 'lucide-vue-next'
+import { CheckCircle2, XCircle, Clock, HelpCircle, Send, ArrowLeft, Timer } from 'lucide-vue-next'
 
 const store = useTestSessionStore()
 const { submitTest } = useTimer()
+
+const overtimeLabel = computed(() => {
+  if (store.config.strictExamClock || !store.overtimeAccepted || store.overtimeSec <= 0) return ''
+  return formatDurationSec(store.overtimeSec)
+})
 
 const handleFinalSubmit = () => {
   store.isSubmitDialogOpen = false
@@ -22,6 +29,10 @@ const handleFinalSubmit = () => {
 
 const handleReturn = () => {
   store.isSubmitDialogOpen = false
+  // If flexible mode reached 00:00:00 while Submit Test? was open, now show Time's Up!.
+  if (!store.config.strictExamClock && store.hasSeenInstructions && store.timeRemainingSec <= 0 && !store.overtimeAccepted) {
+    store.isTimeUpDialogOpen = true
+  }
 }
 </script>
 
@@ -97,6 +108,14 @@ const handleReturn = () => {
             </p>
           </div>
         </div>
+      </div>
+
+      <div
+        v-if="overtimeLabel"
+        class="flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-800 dark:border-orange-800 dark:bg-orange-950/30 dark:text-orange-200"
+      >
+        <Timer class="h-3.5 w-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
+        <span>Overtime: <strong>+{{ overtimeLabel }}</strong> (limit: {{ store.config.duration }} min)</span>
       </div>
 
       <DialogFooter class="flex-col sm:flex-row gap-2 pt-2">

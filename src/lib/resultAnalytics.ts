@@ -64,6 +64,21 @@ export function formatDurationSec(totalSeconds: number): string {
 }
 
 /**
+ * Computes total elapsed time in seconds (including overtime), or null when time metadata is unavailable.
+ */
+export function computeTotalTimeSpentSec(
+  durationMin: number,
+  timeRemainingSec?: number,
+  overtimeSec?: number
+): number | null {
+  if (durationMin <= 0 || typeof timeRemainingSec !== 'number' || timeRemainingSec < 0) {
+    return null
+  }
+  const safeOvertime = typeof overtimeSec === 'number' && overtimeSec > 0 ? overtimeSec : 0
+  return Math.max(0, durationMin * 60 - timeRemainingSec) + safeOvertime
+}
+
+/**
  * Computes aggregate score, accuracy, and question outcome counts for a completed quiz session.
  */
 export function computeScoringResult(

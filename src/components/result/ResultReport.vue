@@ -8,6 +8,7 @@ import {
   buildQuestionReviews,
   computeScoringResult,
   computeTopicBreakdown,
+  computeTotalTimeSpentSec,
   formatDurationSec,
   getOutcomeCategory,
 } from '@/lib/resultAnalytics'
@@ -37,6 +38,7 @@ import {
   RefreshCw,
   Tag,
   PauseCircle,
+  Timer,
 } from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
@@ -129,10 +131,18 @@ const questionReviews = computed(() => {
 
 const topicBreakdown = computed(() => computeTopicBreakdown(questionReviews.value))
 
+const overtimeLabel = computed<string | null>(() => {
+  const sec = store.overtimeSec ?? 0
+  return sec > 0 ? formatDurationSec(sec) : null
+})
+
 const totalTimeSpentLabel = computed<string | null>(() => {
-  if (store.config.duration <= 0 || store.timeRemainingSec < 0) return null
-  const usedSec = Math.max(0, store.config.duration * 60 - store.timeRemainingSec)
-  return formatDurationSec(usedSec)
+  const usedSec = computeTotalTimeSpentSec(
+    store.config.duration,
+    store.timeRemainingSec,
+    store.overtimeSec
+  )
+  return usedSec !== null ? formatDurationSec(usedSec) : null
 })
 
 const markedCount = computed(() => questionReviews.value.filter((r) => r.isMarkedForReview).length)
@@ -214,6 +224,7 @@ const getAiReportInput = () => ({
   attempts: store.attempts,
   manualScores: manualScores.value,
   timeRemainingSec: store.timeRemainingSec,
+  overtimeSec: store.overtimeSec,
   wasPausedOrResumed: store.wasPausedOrResumed,
 })
 
@@ -228,6 +239,7 @@ const handleDownloadHtml = () => {
       exportStandaloneUpdatedHtml(props.pristineHtml, {
         isDarkMode: store.isDarkMode,
         timeRemainingSec: store.timeRemainingSec,
+        overtimeSec: store.overtimeSec,
         wasPausedOrResumed: store.wasPausedOrResumed,
         config: { ...store.config },
         questions: store.questions,
@@ -320,6 +332,13 @@ const handlePrint = () => {
           </h1>
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <span
+              v-if="overtimeLabel"
+              class="inline-flex items-center gap-1 rounded-full border border-orange-300 bg-orange-50 px-2.5 py-0.5 text-[11px] font-medium text-orange-800 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-300"
+            >
+              <Timer class="h-3 w-3 shrink-0" />
+              +{{ overtimeLabel }} overtime
+            </span>
+            <span
               v-if="store.wasPausedOrResumed"
               class="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
@@ -406,11 +425,17 @@ const handlePrint = () => {
           class="text-center"
         >
           <CardContent class="pt-4 pb-3">
-            <p class="text-2xl font-bold text-foreground">
+            <p
+              class="text-2xl font-bold"
+              :class="overtimeLabel ? 'text-orange-600 dark:text-orange-400' : 'text-foreground'"
+            >
               {{ totalTimeSpentLabel }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
-              Time Spent (of {{ store.config.duration }} min)
+              {{ `Time Spent (of ${store.config.duration} min` }}<span
+                v-if="overtimeLabel"
+                class="text-orange-600 dark:text-orange-400 font-medium"
+              >{{ `, +${overtimeLabel} overtime` }}</span>{{ ')' }}
             </p>
           </CardContent>
         </Card>

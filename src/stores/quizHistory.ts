@@ -28,6 +28,7 @@ export interface SaveAttemptInput {
   questions: RawQuestion[]
   attempts: Record<string | number, AttemptRecord>
   timeRemainingSec: number
+  overtimeSec?: number
   completedAt?: string
   wasPausedOrResumed?: boolean
   manualScores?: Record<string | number, number | undefined>
@@ -40,6 +41,8 @@ export interface SaveDraftInput {
   attempts: Record<string | number, AttemptRecord>
   currentIndex: number
   timeRemainingSec: number
+  overtimeSec?: number
+  overtimeAccepted?: boolean
   hasSeenInstructions: boolean
   wasPausedOrResumed?: boolean
   endsAt?: number
@@ -93,6 +96,7 @@ const readStoredEntries = (): HistoryEntry[] => {
       ...item,
       isFavorite: Boolean(item.isFavorite),
       wasPausedOrResumed: Boolean(item.wasPausedOrResumed),
+      overtimeSec: typeof item.overtimeSec === 'number' && item.overtimeSec > 0 ? item.overtimeSec : 0,
       // Recompute summary on load so older saved attempts automatically reflect updated scoring rules
       // (e.g., blank subjective questions no longer showing as pending grading).
       summary: buildHistorySummary(
@@ -129,6 +133,8 @@ const readStoredDrafts = (): InProgressDraft[] => {
       wasPausedOrResumed: Boolean(item.wasPausedOrResumed),
       currentIndex: typeof item.currentIndex === 'number' ? item.currentIndex : 0,
       timeRemainingSec: typeof item.timeRemainingSec === 'number' ? item.timeRemainingSec : 0,
+      overtimeSec: typeof item.overtimeSec === 'number' && item.overtimeSec > 0 ? item.overtimeSec : 0,
+      overtimeAccepted: Boolean(item.overtimeAccepted),
       answeredCount: countAnswered(item.questions, item.attempts),
     }))
   } catch {
@@ -326,6 +332,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     )
 
     const existingIdx = candidate.findIndex((e) => e.id === input.id)
+    const safeOvertime = typeof input.overtimeSec === 'number' && input.overtimeSec > 0 ? input.overtimeSec : 0
     if (existingIdx !== -1) {
       const existing = candidate[existingIdx]
       candidate[existingIdx] = {
@@ -335,6 +342,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         questions: clonedQuestions,
         attempts: clonedAttempts,
         timeRemainingSec: input.timeRemainingSec,
+        overtimeSec: safeOvertime,
         summary,
       }
     } else {
@@ -347,6 +355,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         questions: clonedQuestions,
         attempts: clonedAttempts,
         timeRemainingSec: input.timeRemainingSec,
+        overtimeSec: safeOvertime,
         summary,
       }
       candidate.unshift(newEntry)
@@ -360,20 +369,27 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     const clonedConfig = cloneValue(input.config)
     const clonedQuestions = cloneValue(input.questions)
     const clonedAttempts = cloneValue(input.attempts)
-    const shouldPause = Boolean(clonedConfig.pauseOnClose)
+    const isStrict = Boolean(clonedConfig.strictExamClock)
+    const safeOvertime =
+      !isStrict && typeof input.overtimeSec === 'number' && input.overtimeSec > 0
+        ? input.overtimeSec
+        : 0
+    const isPaused = !isStrict && input.hasSeenInstructions
 
     const draft: InProgressDraft = {
       id: input.id,
       savedAt: input.savedAt ?? new Date().toISOString(),
       hasSeenInstructions: input.hasSeenInstructions,
-      wasPausedOrResumed: Boolean(input.wasPausedOrResumed || shouldPause),
+      wasPausedOrResumed: Boolean(input.wasPausedOrResumed || (isPaused && (input.timeRemainingSec > 0 || Boolean(input.overtimeAccepted)))),
       config: clonedConfig,
       questions: clonedQuestions,
       attempts: clonedAttempts,
       currentIndex: Math.min(Math.max(0, input.currentIndex), Math.max(0, clonedQuestions.length - 1)),
       timeRemainingSec: Math.max(0, input.timeRemainingSec),
-      // Only keep wall-clock deadline when strict continuous timing is active (pauseOnClose is false).
-      endsAt: shouldPause ? undefined : input.endsAt,
+      overtimeSec: safeOvertime,
+      overtimeAccepted: !isStrict && Boolean(input.overtimeAccepted),
+      // Only keep wall-clock deadline when strictExamClock is enabled.
+      endsAt: isStrict ? input.endsAt : undefined,
       answeredCount: countAnswered(clonedQuestions, clonedAttempts),
     }
 

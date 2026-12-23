@@ -6,7 +6,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
-import { LayoutGrid } from 'lucide-vue-next'
+import { LayoutGrid, Timer } from 'lucide-vue-next'
 
 const emit = defineEmits<{
   openPalette: []
@@ -122,6 +122,17 @@ const getOptionAriaLabel = (key: string, value: string): string => {
     <h1 class="sr-only">
       {{ store.config.title || 'Quiz' }} — Question {{ store.currentIndex + 1 }} of {{ store.questions.length }}
     </h1>
+
+    <!-- Non-blocking overtime strip -->
+    <div
+      v-if="!store.config.strictExamClock && store.overtimeAccepted"
+      class="mb-4 flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs sm:text-sm text-orange-800 dark:border-orange-800 dark:bg-orange-950/30 dark:text-orange-200"
+    >
+      <Timer class="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
+      <span>
+        <strong>Overtime mode</strong> — configured {{ store.config.duration }} min limit reached. Click <strong>End Test</strong> when done.
+      </span>
+    </div>
 
     <!-- Question Header -->
     <div class="mb-4">

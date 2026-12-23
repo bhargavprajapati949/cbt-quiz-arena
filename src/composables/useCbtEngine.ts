@@ -185,7 +185,7 @@ export function useCbtEngine() {
         | 'enableKeyboardShortcuts'
         | 'shuffleQuestions'
         | 'shuffleOptions'
-        | 'pauseOnClose'
+        | 'strictExamClock'
       >
     >
   ) => {
@@ -205,7 +205,7 @@ export function useCbtEngine() {
       enableKeyboardShortcuts: extraConfig?.enableKeyboardShortcuts ?? false,
       shuffleQuestions: extraConfig?.shuffleQuestions ?? false,
       shuffleOptions: extraConfig?.shuffleOptions ?? false,
-      pauseOnClose: extraConfig?.pauseOnClose ?? false,
+      strictExamClock: extraConfig?.strictExamClock ?? false,
     };
     const shouldShuffleQuestions = extraConfig?.shuffleQuestions ?? false;
     const shouldShuffleOptions = extraConfig?.shuffleOptions ?? false;
@@ -230,8 +230,11 @@ export function useCbtEngine() {
     store.attempts = newAttempts;
     store.currentIndex = 0;
     store.timeRemainingSec = config.duration * 60;
+    store.overtimeSec = 0;
+    store.overtimeAccepted = false;
     store.isSubmitDialogOpen = false;
     store.isInstructionsOpen = false;
+    store.isTimeUpDialogOpen = false;
   };
 
   const discardTest = () => {
