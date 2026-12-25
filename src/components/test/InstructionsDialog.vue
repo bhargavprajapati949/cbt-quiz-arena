@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import { formatMark, resolveMarkingScheme } from '@/lib/resultAnalytics'
 import {
   Dialog,
   DialogContent,
@@ -22,6 +24,8 @@ const emit = defineEmits<{
 }>()
 
 const store = useTestSessionStore()
+
+const markingScheme = computed(() => resolveMarkingScheme(store.config))
 
 const handleOpenChange = (open: boolean) => {
   if (!open) {
@@ -78,11 +82,11 @@ const handleAction = () => {
               <span v-if="isInitial"> The timer starts only after you click <strong>I Understand — Begin Test</strong>.</span>
             </li>
             <li>
-              <template v-if="store.config.enableNegativeMarking">
-                Marking scheme: <strong class="text-green-600 dark:text-green-400">+1</strong> for each correct MCQ, <strong class="text-red-600 dark:text-red-400">-0.25</strong> for each incorrect MCQ, and <strong class="text-foreground">0</strong> for unattempted questions.
+              <template v-if="markingScheme.negativePenalty > 0">
+                Marking scheme: <strong class="text-green-600 dark:text-green-400">+{{ formatMark(markingScheme.marksPerQuestion) }}</strong> for each correct MCQ, <strong class="text-red-600 dark:text-red-400">-{{ formatMark(markingScheme.negativePenalty) }}</strong> for each incorrect MCQ, and <strong class="text-foreground">0</strong> for unattempted questions.
               </template>
               <template v-else>
-                Marking scheme: <strong class="text-green-600 dark:text-green-400">+1</strong> for each correct MCQ. <strong class="text-foreground">No negative marking</strong> for incorrect or unattempted questions.
+                Marking scheme: <strong class="text-green-600 dark:text-green-400">+{{ formatMark(markingScheme.marksPerQuestion) }}</strong> for each correct MCQ. <strong class="text-foreground">No negative marking</strong> for incorrect or unattempted questions.
               </template>
             </li>
           </ol>

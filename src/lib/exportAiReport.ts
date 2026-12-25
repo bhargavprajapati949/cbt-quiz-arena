@@ -6,7 +6,10 @@ import {
   computeTopicBreakdown,
   computeTotalTimeSpentSec,
   formatDurationSec,
+  formatMark,
   getOutcomeCategory,
+  resolveMarkingScheme,
+  type MarkingScheme,
   type QuestionReview,
 } from '@/lib/resultAnalytics'
 
@@ -15,6 +18,8 @@ export interface AiReportInput {
     title?: string
     duration: number
     enableNegativeMarking: boolean
+    marksPerQuestion?: number
+    negativeMarks?: number
   }
   questions: RawQuestion[]
   attempts: Record<string | number, AttemptRecord>
@@ -29,17 +34,17 @@ const formatTimestamp = (date: Date): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-const formatOutcomeTag = (review: QuestionReview, enableNegativeMarking: boolean): string => {
+const formatOutcomeTag = (review: QuestionReview, marking: MarkingScheme): string => {
   const category = getOutcomeCategory(review)
   switch (category) {
     case 'correct':
-      return '[CORRECT] (+1)'
+      return `[CORRECT] (+${formatMark(marking.marksPerQuestion)})`
     case 'incorrect':
-      return `[INCORRECT] (${enableNegativeMarking ? '-0.25' : '0'})`
+      return `[INCORRECT] (${marking.negativePenalty > 0 ? `-${formatMark(marking.negativePenalty)}` : '0'})`
     case 'unattempted':
       return '[UNATTEMPTED] (0)'
     case 'subjective':
-      return `[SUBJECTIVE / MANUAL] (${review.manualScore} / 1)`
+      return `[SUBJECTIVE / MANUAL] (${formatMark(review.manualScore)} / ${formatMark(marking.marksPerQuestion)})`
   }
 }
 
@@ -50,7 +55,8 @@ const formatOutcomeTag = (review: QuestionReview, enableNegativeMarking: boolean
 export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Date()): string {
   const { config, questions, attempts, manualScores, timeRemainingSec, overtimeSec } = input
   const safeOvertimeSec = typeof overtimeSec === 'number' && overtimeSec > 0 ? overtimeSec : 0
-  const scoring = computeScoringResult(questions, attempts, config.enableNegativeMarking, manualScores)
+  const marking = resolveMarkingScheme(config)
+  const scoring = computeScoringResult(questions, attempts, config, manualScores)
   const reviews = buildQuestionReviews(questions, attempts, manualScores)
   const topicBreakdown = computeTopicBreakdown(reviews)
 
@@ -96,8 +102,13 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
     summaryLines.push('- **Timer Note:** Paused / resumed after tab close or interruption')
   }
 
+  const markingSummary =
+    marking.negativePenalty > 0
+      ? `+${formatMark(marking.marksPerQuestion)} correct / -${formatMark(marking.negativePenalty)} incorrect / 0 unattempted`
+      : `+${formatMark(marking.marksPerQuestion)} correct / No negative marking`
+
   summaryLines.push(
-    `- **Negative Marking:** ${config.enableNegativeMarking ? 'Enabled (-0.25 per incorrect MCQ)' : 'Disabled'}`,
+    `- **Marking Scheme:** ${markingSummary}`,
     `- **Final Score:** ${scoring.total.toFixed(2)} / ${scoring.maxMarks} (${scorePct}%)`,
     `- **MCQ Accuracy (Attempted):** ${mcqAccuracy}`,
     `- **Breakdown:** ${scoring.correct} Correct | ${scoring.incorrect} Incorrect | ${scoring.unattempted} Unattempted | ${scoring.subjective} Subjective/Manual`,
@@ -127,7 +138,7 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
   summaryLines.push('', `## ${nextSectionNum}. Question-by-Question Review`)
 
   const questionBlocks = reviews.map((review) => {
-    const tag = formatOutcomeTag(review, config.enableNegativeMarking)
+    const tag = formatOutcomeTag(review, marking)
     const reviewFlag = review.isMarkedForReview ? ' · Marked for Review' : ''
     const lines: string[] = [
       '',

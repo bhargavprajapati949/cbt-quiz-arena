@@ -33,6 +33,8 @@ const stripRetrySuffix = (title?: string): string => {
 }
 
 const getSessionExtraConfig = () => ({
+  marksPerQuestion: store.config.marksPerQuestion,
+  negativeMarks: store.config.negativeMarks,
   allowOtherOption: store.config.allowOtherOption ?? true,
   enableKeyboardShortcuts: store.config.enableKeyboardShortcuts ?? false,
   shuffleQuestions: store.config.shuffleQuestions ?? false,

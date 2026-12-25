@@ -1,4 +1,61 @@
-import { QuestionStatus, type AttemptRecord, type RawQuestion } from '@/types'
+import { QuestionStatus, type AttemptRecord, type RawQuestion, type SessionConfig } from '@/types'
+
+export const DEFAULT_MARKS_PER_QUESTION = 1
+export const DEFAULT_NEGATIVE_MARKS = 0.25
+export const MAX_MARKS_PER_QUESTION = 100
+
+export type MarkingConfig = Pick<
+  SessionConfig,
+  'enableNegativeMarking' | 'marksPerQuestion' | 'negativeMarks'
+>
+
+export interface MarkingScheme {
+  marksPerQuestion: number
+  negativePenalty: number
+}
+
+/**
+ * Formats a mark value cleanly without trailing zeros or "-0" / floating-point noise.
+ */
+export function formatMark(value: number): string {
+  const safe = Number(value.toFixed(4))
+  return (Object.is(safe, -0) ? 0 : safe).toString()
+}
+
+/**
+ * Resolves quiz-level marking weights with safe fallbacks for legacy sessions and exports.
+ */
+export function resolveMarkingScheme(config: MarkingConfig): MarkingScheme {
+  const marksPerQuestion =
+    typeof config.marksPerQuestion === 'number' &&
+    Number.isFinite(config.marksPerQuestion) &&
+    config.marksPerQuestion > 0
+      ? config.marksPerQuestion
+      : DEFAULT_MARKS_PER_QUESTION
+
+  const fallbackNegative = Math.min(DEFAULT_NEGATIVE_MARKS, marksPerQuestion)
+  const rawNegative =
+    typeof config.negativeMarks === 'number' &&
+    Number.isFinite(config.negativeMarks) &&
+    config.negativeMarks >= 0
+      ? Math.min(config.negativeMarks, marksPerQuestion)
+      : fallbackNegative
+
+  const negativePenalty = config.enableNegativeMarking ? rawNegative : 0
+
+  return {
+    marksPerQuestion,
+    negativePenalty: Object.is(negativePenalty, -0) ? 0 : negativePenalty,
+  }
+}
+
+export function isDefaultMarkingScheme(config: MarkingConfig): boolean {
+  const { marksPerQuestion, negativePenalty } = resolveMarkingScheme(config)
+  return (
+    marksPerQuestion === DEFAULT_MARKS_PER_QUESTION &&
+    negativePenalty === DEFAULT_NEGATIVE_MARKS
+  )
+}
 
 export type OutcomeCategory = 'correct' | 'incorrect' | 'unattempted' | 'subjective'
 
@@ -84,7 +141,7 @@ export function computeTotalTimeSpentSec(
 export function computeScoringResult(
   questions: RawQuestion[],
   attempts: Record<string | number, AttemptRecord>,
-  enableNegativeMarking: boolean,
+  markingConfig: MarkingConfig,
   manualScores?: Record<string | number, number | undefined>
 ): ScoringResult {
   let correct = 0
@@ -142,9 +199,9 @@ export function computeScoringResult(
     }
   }
 
-  const negPenalty = enableNegativeMarking ? -0.25 : 0
-  const total = (correct * 1) + (incorrect * negPenalty) + manualTotal
-  const maxMarks = questions.length
+  const { marksPerQuestion, negativePenalty } = resolveMarkingScheme(markingConfig)
+  const total = Number(((correct * marksPerQuestion) - (incorrect * negativePenalty) + manualTotal).toFixed(4))
+  const maxMarks = Number((questions.length * marksPerQuestion).toFixed(2))
   const scorePct = maxMarks > 0 ? Number(((total / maxMarks) * 100).toFixed(1)) : 0
   const attemptedMcqs = correct + incorrect
   const accuracyPct = attemptedMcqs > 0 ? Number(((correct / attemptedMcqs) * 100).toFixed(1)) : null

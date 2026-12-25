@@ -5,6 +5,12 @@ import { useTestSessionStore } from '@/stores/testSession'
 import { createAttemptId, useQuizHistoryStore } from '@/stores/quizHistory'
 import { useCbtEngine } from '@/composables/useCbtEngine'
 import { useRemoteQuiz, normalizeQuizUrl } from '@/composables/useRemoteQuiz'
+import {
+  DEFAULT_MARKS_PER_QUESTION,
+  DEFAULT_NEGATIVE_MARKS,
+  MAX_MARKS_PER_QUESTION,
+  formatMark,
+} from '@/lib/resultAnalytics'
 import type { QuizConfig } from '@/types'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -104,7 +110,66 @@ const remoteUrlInput = ref<string>('')
 const testName = ref<string>('')
 const duration = ref<number>(60)
 const enableNegativeMarking = ref<boolean>(true)
+const marksPerQuestion = ref<number | string>(DEFAULT_MARKS_PER_QUESTION)
+const negativeMarks = ref<number | string>(DEFAULT_NEGATIVE_MARKS)
 const strictExamClock = ref<boolean>(false)
+
+const parsedMarksPerQuestion = computed<number>(() =>
+  typeof marksPerQuestion.value === 'number' && Number.isFinite(marksPerQuestion.value)
+    ? marksPerQuestion.value
+    : NaN
+)
+
+const marksPerQuestionError = computed<string>(() => {
+  if (
+    marksPerQuestion.value === '' ||
+    Number.isNaN(parsedMarksPerQuestion.value) ||
+    parsedMarksPerQuestion.value <= 0
+  ) {
+    return 'Enter a number greater than 0.'
+  }
+  if (parsedMarksPerQuestion.value > MAX_MARKS_PER_QUESTION) {
+    return `Maximum is ${MAX_MARKS_PER_QUESTION} marks per question.`
+  }
+  return ''
+})
+
+const parsedNegativeMarks = computed<number>(() =>
+  typeof negativeMarks.value === 'number' && Number.isFinite(negativeMarks.value)
+    ? negativeMarks.value
+    : NaN
+)
+
+const negativeMarksError = computed<string>(() => {
+  if (!enableNegativeMarking.value) return ''
+  if (
+    negativeMarks.value === '' ||
+    Number.isNaN(parsedNegativeMarks.value) ||
+    parsedNegativeMarks.value <= 0
+  ) {
+    return 'Enter a positive number greater than 0 (e.g. 0.25 for -0.25).'
+  }
+  if (!marksPerQuestionError.value && parsedNegativeMarks.value > parsedMarksPerQuestion.value) {
+    return `Cannot exceed marks per question (${formatMark(parsedMarksPerQuestion.value)}).`
+  }
+  return ''
+})
+
+const hasMarkingConfigError = computed<boolean>(() =>
+  Boolean(marksPerQuestionError.value || negativeMarksError.value)
+)
+
+const applyQuizMarkingDefaults = (config: QuizConfig) => {
+  const marks = config.marksPerQuestion ?? DEFAULT_MARKS_PER_QUESTION
+  marksPerQuestion.value = marks
+  if (config.negativeMarks !== undefined) {
+    negativeMarks.value = config.negativeMarks
+    enableNegativeMarking.value = true
+  } else {
+    negativeMarks.value = Math.min(DEFAULT_NEGATIVE_MARKS, marks)
+    enableNegativeMarking.value = true
+  }
+}
 
 // Collapsible Advanced Settings (all default to authentic GSSSB/existing behavior)
 const showAdvancedSettings = ref<boolean>(false)
@@ -349,6 +414,7 @@ const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
   if (payload.config.duration) {
     duration.value = payload.config.duration
   }
+  applyQuizMarkingDefaults(payload.config)
 
   // Only auto-scroll on explicit file/link/demo loads (not mid-typing in Paste JSON).
   if (payload.methodId !== 'json') {
@@ -369,6 +435,7 @@ const handleLoadDemoQuiz = async () => {
     if (config.duration) {
       duration.value = config.duration
     }
+    applyQuizMarkingDefaults(config)
     scrollToConfig()
   }
 }
@@ -408,6 +475,9 @@ const clearLoadedQuiz = () => {
   sourceLabel.value = ''
   loadedRemoteUrl.value = ''
   testName.value = ''
+  marksPerQuestion.value = DEFAULT_MARKS_PER_QUESTION
+  negativeMarks.value = DEFAULT_NEGATIVE_MARKS
+  enableNegativeMarking.value = true
 }
 
 const handleClearIfActive = (methodId: QuizInputMethodId) => {
@@ -464,6 +534,8 @@ const aiPrompt = `Return the quiz in valid raw JSON format ONLY (do NOT wrap in 
 Schema:
 - "title" (optional): short test name or subject
 - "duration": test duration in minutes (number)
+- "marksPerQuestion" (optional): positive marks for each correct answer (number > 0, default 1)
+- "negativeMarks" (optional): positive deduction magnitude for each incorrect MCQ (e.g. 0.25 means -0.25, 1 means -1). Must be > 0 and <= marksPerQuestion. Omit if there is no negative marking.
 - "questions": array of question objects, each with:
   - "id": unique number (1, 2, 3...)
   - "topic" (optional): short topic tag for performance breakdown
@@ -499,10 +571,17 @@ Example:
 }`
 
 const startTest = () => {
-  if (!quizData.value) return
+  if (!quizData.value || hasMarkingConfigError.value) return
   quizData.value.title = testName.value.trim() || undefined
   quizData.value.duration = duration.value
+  const safeMarks = parsedMarksPerQuestion.value
+  const safeNegative =
+    Number.isFinite(parsedNegativeMarks.value) && parsedNegativeMarks.value > 0
+      ? Math.min(parsedNegativeMarks.value, safeMarks)
+      : Math.min(DEFAULT_NEGATIVE_MARKS, safeMarks)
   initializeTest(quizData.value, enableNegativeMarking.value, {
+    marksPerQuestion: safeMarks,
+    negativeMarks: safeNegative,
     allowOtherOption: allowOtherOption.value,
     enableKeyboardShortcuts: enableKeyboardShortcuts.value,
     shuffleQuestions: shuffleQuestions.value,
@@ -855,16 +934,76 @@ const copyPrompt = async () => {
                     placeholder="60"
                   />
                 </div>
-                <div class="flex items-end pb-1">
-                  <label class="flex items-center gap-2.5 min-h-[40px] cursor-pointer select-none">
+                <div>
+                  <Label
+                    for="marks-per-question"
+                    class="mb-2 block"
+                  >Marks per Question</Label>
+                  <Input
+                    id="marks-per-question"
+                    v-model.number="marksPerQuestion"
+                    type="number"
+                    step="any"
+                    min="0.01"
+                    :max="MAX_MARKS_PER_QUESTION"
+                    placeholder="1"
+                    :aria-invalid="Boolean(marksPerQuestionError)"
+                    :aria-describedby="marksPerQuestionError ? 'marks-per-question-error' : undefined"
+                    :class="marksPerQuestionError ? 'border-red-500 focus-visible:ring-red-500' : ''"
+                  />
+                  <p
+                    v-if="marksPerQuestionError"
+                    id="marks-per-question-error"
+                    class="mt-1 text-xs text-red-600 dark:text-red-400"
+                  >
+                    {{ marksPerQuestionError }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="rounded-lg border bg-muted/20 px-3.5 py-2.5">
+                <div class="grid sm:grid-cols-[1fr_11rem] sm:items-start gap-3">
+                  <label class="flex items-start gap-2.5 cursor-pointer select-none min-w-0 sm:pt-0.5">
                     <input
                       id="enable-negative-marking"
                       v-model="enableNegativeMarking"
                       type="checkbox"
-                      class="h-4 w-4 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
+                      class="h-4 w-4 mt-0.5 shrink-0 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
                     >
-                    <span class="text-sm">Enable Negative Marking (-0.25)</span>
+                    <span class="text-sm font-medium leading-snug">
+                      Enable Negative Marking
+                      <span class="block text-xs font-normal text-muted-foreground mt-0.5">
+                        Deduct marks for each incorrect MCQ answer.
+                      </span>
+                    </span>
                   </label>
+                  <div class="min-w-0">
+                    <Label
+                      for="negative-marks"
+                      class="mb-1.5 block text-xs text-muted-foreground transition-opacity"
+                      :class="!enableNegativeMarking ? 'opacity-60' : ''"
+                    >Negative Marks (deducted)</Label>
+                    <Input
+                      id="negative-marks"
+                      v-model.number="negativeMarks"
+                      type="number"
+                      step="any"
+                      min="0.01"
+                      :max="!marksPerQuestionError ? parsedMarksPerQuestion : MAX_MARKS_PER_QUESTION"
+                      :disabled="!enableNegativeMarking"
+                      placeholder="0.25"
+                      :aria-invalid="Boolean(negativeMarksError)"
+                      :aria-describedby="negativeMarksError ? 'negative-marks-error' : undefined"
+                      :class="negativeMarksError ? 'border-red-500 focus-visible:ring-red-500' : ''"
+                    />
+                    <p
+                      v-if="negativeMarksError"
+                      id="negative-marks-error"
+                      class="mt-1 text-xs text-red-600 dark:text-red-400"
+                    >
+                      {{ negativeMarksError }}
+                    </p>
+                  </div>
                 </div>
               </div>
             </fieldset>
@@ -998,7 +1137,7 @@ const copyPrompt = async () => {
             <Button
               type="button"
               class="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 gap-2 mt-2"
-              :disabled="!quizData"
+              :disabled="!quizData || hasMarkingConfigError"
               @click="startTest"
             >
               <Play class="h-4 w-4" />

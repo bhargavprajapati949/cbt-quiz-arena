@@ -38,6 +38,8 @@ const createDefaultConfig = (): SessionConfig => ({
   title: undefined,
   duration: 0,
   enableNegativeMarking: false,
+  marksPerQuestion: 1,
+  negativeMarks: 0.25,
   allowOtherOption: true,
   enableKeyboardShortcuts: false,
   shuffleQuestions: false,

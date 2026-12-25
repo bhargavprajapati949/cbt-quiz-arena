@@ -114,6 +114,8 @@ onUnmounted(() => {
       placeholder="{
   &quot;title&quot;: &quot;Sample Quiz&quot;,
   &quot;duration&quot;: 30,
+  &quot;marksPerQuestion&quot;: 1,
+  &quot;negativeMarks&quot;: 0.25,
   &quot;questions&quot;: [
     {
       &quot;id&quot;: 1,

@@ -21,7 +21,7 @@ Install it directly from Chrome, Edge, or Safari to practice offline anytime.
   - **Paste JSON** — Paste AI-generated quiz JSON directly with live syntax + per-question schema validation.
 - **One-Click Demo Quiz & Sample Download** — Try the included 15-question demo quiz immediately or download `demo-quiz.json` as a format reference.
 - **Test Configuration & Collapsible Advanced Settings:**
-  - Optional **Test Name** (shown on Test, Result, PDF, HTML, and `.md` exports), **Duration**, and **Negative Marking (`-0.25`)**.
+  - Optional **Test Name** (shown on Test, Result, PDF, HTML, and `.md` exports), **Duration**, quiz-level **Marks per Question** (default `1`), and **Negative Marking** (default `-0.25`, customizable positive deduction up to `marksPerQuestion`).
   - **Advanced Settings** (collapsed by default): Toggle custom `"Other"` option (`ON`), optional **Keyboard Shortcuts** (`OFF` to match real CBT exams), **Shuffle Questions** (`OFF`), and **Shuffle Options** (`OFF`).
 - **Universal AI Output Format Prompt** — Copy one unrestricted format prompt to append after any AI request (any topic, language, count, or difficulty), with quick links to ChatGPT, Gemini, and Claude.
 
@@ -79,6 +79,8 @@ Install it directly from Chrome, Edge, or Safari to practice offline anytime.
 |-------|----------|-------------|
 | `title` | No | Short test name or subject (used in headers and export filenames) |
 | `duration` | Yes | Duration in **minutes** |
+| `marksPerQuestion` | No | Quiz-level positive marks per correct answer (`> 0`, default `1`, max `100`) |
+| `negativeMarks` | No | Quiz-level positive deduction magnitude per incorrect MCQ (`> 0` and `<= marksPerQuestion`, default `0.25`; omit for no negative marking) |
 | `questions[].id` | Yes | Unique identifier (number or string) |
 | `questions[].topic` | No | Optional topic tag for breakdowns and AI feedback |
 | `questions[].question` | Yes | Question text (Markdown, KaTeX, Gujarati/UTF-8, inline `<svg>`) |

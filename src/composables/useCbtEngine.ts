@@ -181,6 +181,8 @@ export function useCbtEngine() {
     extraConfig?: Partial<
       Pick<
         SessionConfig,
+        | 'marksPerQuestion'
+        | 'negativeMarks'
         | 'allowOtherOption'
         | 'enableKeyboardShortcuts'
         | 'shuffleQuestions'
@@ -197,10 +199,22 @@ export function useCbtEngine() {
     store.wasPausedOrResumed = false;
     store.endsAt = undefined;
     const trimmedTitle = config.title?.trim();
+    const rawMarks = extraConfig?.marksPerQuestion ?? config.marksPerQuestion;
+    const marksPerQuestion =
+      typeof rawMarks === 'number' && Number.isFinite(rawMarks) && rawMarks > 0
+        ? rawMarks
+        : 1;
+    const rawNegative = extraConfig?.negativeMarks ?? config.negativeMarks;
+    const negativeMarks =
+      typeof rawNegative === 'number' && Number.isFinite(rawNegative) && rawNegative > 0
+        ? Math.min(rawNegative, marksPerQuestion)
+        : Math.min(0.25, marksPerQuestion);
     store.config = {
       ...(trimmedTitle ? { title: trimmedTitle } : {}),
       duration: config.duration,
       enableNegativeMarking,
+      marksPerQuestion,
+      negativeMarks,
       allowOtherOption: extraConfig?.allowOtherOption ?? true,
       enableKeyboardShortcuts: extraConfig?.enableKeyboardShortcuts ?? false,
       shuffleQuestions: extraConfig?.shuffleQuestions ?? false,

@@ -10,7 +10,9 @@ import {
   computeTopicBreakdown,
   computeTotalTimeSpentSec,
   formatDurationSec,
+  formatMark,
   getOutcomeCategory,
+  resolveMarkingScheme,
 } from '@/lib/resultAnalytics'
 import {
   copyAiFeedbackMarkdown,
@@ -87,9 +89,14 @@ for (const q of store.questions) {
   }
 }
 
+const markingScheme = computed(() => resolveMarkingScheme(store.config))
+const incorrectManualValue = computed(() =>
+  markingScheme.value.negativePenalty > 0 ? -markingScheme.value.negativePenalty : 0
+)
+
 const updateManualScore = (qId: string | number, value: string) => {
-  const minScore = store.config.enableNegativeMarking ? -0.25 : 0
-  const maxScore = 1
+  const minScore = incorrectManualValue.value
+  const maxScore = markingScheme.value.marksPerQuestion
   if (value.trim() === '') {
     delete manualScores.value[qId]
     const attempt = store.attempts[qId]
@@ -110,7 +117,7 @@ const updateManualScore = (qId: string | number, value: string) => {
     useQuizHistoryStore().updateAttemptManualScores(
       store.currentAttemptId,
       store.attempts,
-      store.config.enableNegativeMarking,
+      store.config,
       store.questions
     )
   }
@@ -120,7 +127,7 @@ const scoringResult = computed(() => {
   return computeScoringResult(
     store.questions,
     store.attempts,
-    store.config.enableNegativeMarking,
+    store.config,
     manualScores.value
   )
 })
@@ -502,12 +509,18 @@ const handlePrint = () => {
         </Card>
       </div>
 
-      <!-- Negative Marking Note -->
+      <!-- Marking Scheme Note -->
       <div
-        v-if="store.config.enableNegativeMarking"
+        v-if="markingScheme.negativePenalty > 0"
         class="mb-6 p-3 bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 rounded-lg text-sm text-amber-800 dark:text-amber-200"
       >
-        ⚠️ Negative marking is enabled: -0.25 per incorrect answer.
+        ⚠️ Negative marking is enabled: -{{ formatMark(markingScheme.negativePenalty) }} per incorrect answer (Correct: +{{ formatMark(markingScheme.marksPerQuestion) }}).
+      </div>
+      <div
+        v-else-if="markingScheme.marksPerQuestion !== 1"
+        class="mb-6 p-3 bg-blue-50 border border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 rounded-lg text-sm text-blue-800 dark:text-blue-200"
+      >
+        Marking scheme: +{{ formatMark(markingScheme.marksPerQuestion) }} per correct answer · No negative marking.
       </div>
 
       <!-- Topic-wise Accuracy Breakdown -->
@@ -853,26 +866,26 @@ const handlePrint = () => {
                 size="sm"
                 variant="outline"
                 class="h-9 sm:h-8 text-xs gap-1"
-                :class="manualScores[review.questionId] === (store.config.enableNegativeMarking ? -0.25 : 0)
+                :class="manualScores[review.questionId] === incorrectManualValue
                   ? 'border-red-400 bg-red-50 text-red-700 dark:border-red-600 dark:bg-red-950/50 dark:text-red-300'
                   : ''"
-                @click="quickGrade(review.questionId, store.config.enableNegativeMarking ? -0.25 : 0)"
+                @click="quickGrade(review.questionId, incorrectManualValue)"
               >
                 <XCircle class="h-3.5 w-3.5" />
-                Incorrect
+                Incorrect ({{ markingScheme.negativePenalty > 0 ? `-${formatMark(markingScheme.negativePenalty)}` : '0' }})
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 class="h-9 sm:h-8 text-xs gap-1"
-                :class="manualScores[review.questionId] === 1
+                :class="manualScores[review.questionId] === markingScheme.marksPerQuestion
                   ? 'border-green-400 bg-green-50 text-green-700 dark:border-green-600 dark:bg-green-950/50 dark:text-green-300'
                   : ''"
-                @click="quickGrade(review.questionId, 1)"
+                @click="quickGrade(review.questionId, markingScheme.marksPerQuestion)"
               >
                 <CheckCircle class="h-3.5 w-3.5" />
-                Correct
+                Correct (+{{ formatMark(markingScheme.marksPerQuestion) }})
               </Button>
               <div class="flex items-center gap-1.5">
                 <Label
@@ -884,9 +897,9 @@ const handlePrint = () => {
                 <Input
                   :id="`manual-${review.questionId}`"
                   type="number"
-                  step="0.25"
-                  :min="store.config.enableNegativeMarking ? -0.25 : 0"
-                  max="1"
+                  step="any"
+                  :min="incorrectManualValue"
+                  :max="markingScheme.marksPerQuestion"
                   class="w-20 h-9 sm:h-8 text-xs"
                   :model-value="manualScores[review.questionId] ?? ''"
                   placeholder="0"

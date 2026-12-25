@@ -11,6 +11,8 @@ export interface RawQuestion {
 export interface QuizConfig {
   title?: string; // Optional short test name or subject
   duration: number; // in minutes
+  marksPerQuestion?: number; // Optional quiz-level positive marks per correct answer (default 1)
+  negativeMarks?: number; // Optional quiz-level deduction magnitude per incorrect MCQ (default 0.25)
   questions: RawQuestion[];
 }
 
@@ -41,6 +43,8 @@ export interface SessionConfig {
   title?: string;
   duration: number;
   enableNegativeMarking: boolean;
+  marksPerQuestion?: number;
+  negativeMarks?: number;
   allowOtherOption?: boolean;
   enableKeyboardShortcuts?: boolean;
   shuffleQuestions?: boolean;

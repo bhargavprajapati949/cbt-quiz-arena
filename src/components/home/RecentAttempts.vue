@@ -33,7 +33,12 @@ import {
   Timer,
   Trash2,
 } from 'lucide-vue-next'
-import { formatDurationSec } from '@/lib/resultAnalytics'
+import {
+  formatDurationSec,
+  formatMark,
+  isDefaultMarkingScheme,
+  resolveMarkingScheme,
+} from '@/lib/resultAnalytics'
 
 const historyStore = useQuizHistoryStore()
 const sessionStore = useTestSessionStore()
@@ -294,6 +299,8 @@ const retakeAttempt = (entry: HistoryEntry) => {
     },
     entry.config.enableNegativeMarking,
     {
+      marksPerQuestion: entry.config.marksPerQuestion,
+      negativeMarks: entry.config.negativeMarks,
       allowOtherOption: entry.config.allowOtherOption ?? true,
       enableKeyboardShortcuts: entry.config.enableKeyboardShortcuts ?? false,
       shuffleQuestions: entry.config.shuffleQuestions ?? false,
@@ -544,6 +551,12 @@ const confirmDeleteFavorite = () => {
               <p class="text-sm font-semibold text-foreground truncate max-w-full">
                 {{ entry.config.title || 'Quiz' }}
               </p>
+              <span
+                v-if="!isDefaultMarkingScheme(entry.config)"
+                class="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-medium text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+              >
+                +{{ formatMark(resolveMarkingScheme(entry.config).marksPerQuestion) }} / {{ resolveMarkingScheme(entry.config).negativePenalty > 0 ? `-${formatMark(resolveMarkingScheme(entry.config).negativePenalty)}` : '0' }}
+              </span>
               <span
                 v-if="entry.summary.pendingGrading > 0"
                 class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"

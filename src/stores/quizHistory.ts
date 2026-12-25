@@ -9,7 +9,7 @@ import {
   type RawQuestion,
   type SessionConfig,
 } from '@/types'
-import { computeScoringResult } from '@/lib/resultAnalytics'
+import { computeScoringResult, type MarkingConfig } from '@/lib/resultAnalytics'
 
 export const HISTORY_STORAGE_KEY = 'quizHistory'
 export const DRAFTS_STORAGE_KEY = 'quizDrafts'
@@ -98,11 +98,11 @@ const readStoredEntries = (): HistoryEntry[] => {
       wasPausedOrResumed: Boolean(item.wasPausedOrResumed),
       overtimeSec: typeof item.overtimeSec === 'number' && item.overtimeSec > 0 ? item.overtimeSec : 0,
       // Recompute summary on load so older saved attempts automatically reflect updated scoring rules
-      // (e.g., blank subjective questions no longer showing as pending grading).
+      // (e.g., blank subjective questions no longer showing as pending grading) while preserving custom marks.
       summary: buildHistorySummary(
         item.questions,
         item.attempts,
-        Boolean(item.config.enableNegativeMarking)
+        item.config
       ),
     }))
   } catch {
@@ -145,10 +145,10 @@ const readStoredDrafts = (): InProgressDraft[] => {
 const buildHistorySummary = (
   questions: RawQuestion[],
   attempts: Record<string | number, AttemptRecord>,
-  enableNegativeMarking: boolean,
+  markingConfig: MarkingConfig,
   manualScores?: Record<string | number, number | undefined>
 ): HistorySummary => {
-  const scoring = computeScoringResult(questions, attempts, enableNegativeMarking, manualScores)
+  const scoring = computeScoringResult(questions, attempts, markingConfig, manualScores)
   return {
     total: scoring.total,
     maxMarks: scoring.maxMarks,
@@ -327,7 +327,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     const summary = buildHistorySummary(
       clonedQuestions,
       clonedAttempts,
-      clonedConfig.enableNegativeMarking,
+      clonedConfig,
       input.manualScores
     )
 
@@ -415,7 +415,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
   const updateAttemptManualScores = (
     id: string,
     attempts: Record<string | number, AttemptRecord>,
-    enableNegativeMarking: boolean,
+    markingConfig: MarkingConfig,
     questions: RawQuestion[]
   ): SaveHistoryResult => {
     const candidate = cloneValue(entries.value)
@@ -427,7 +427,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     candidate[idx] = {
       ...candidate[idx],
       attempts: clonedAttempts,
-      summary: buildHistorySummary(questions, clonedAttempts, enableNegativeMarking),
+      summary: buildHistorySummary(questions, clonedAttempts, markingConfig),
     }
     return persistList(candidate, id)
   }

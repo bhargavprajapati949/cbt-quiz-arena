@@ -1,4 +1,5 @@
 import type { QuizConfig, RawQuestion } from '@/types'
+import { DEFAULT_MARKS_PER_QUESTION, MAX_MARKS_PER_QUESTION } from '@/lib/resultAnalytics'
 
 export type JsonParseResult =
   | { ok: true; data: unknown }
@@ -144,9 +145,45 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
       ? record.duration
       : 60
 
+  let normalizedMarksPerQuestion: number | undefined
+  if ('marksPerQuestion' in record && record.marksPerQuestion !== undefined) {
+    if (
+      typeof record.marksPerQuestion !== 'number' ||
+      !Number.isFinite(record.marksPerQuestion) ||
+      record.marksPerQuestion <= 0 ||
+      record.marksPerQuestion > MAX_MARKS_PER_QUESTION
+    ) {
+      return {
+        ok: false,
+        error: `Invalid "marksPerQuestion": must be a positive number greater than 0 (max ${MAX_MARKS_PER_QUESTION}).`,
+      }
+    }
+    normalizedMarksPerQuestion = record.marksPerQuestion
+  }
+
+  const effectiveMarksPerQuestion = normalizedMarksPerQuestion ?? DEFAULT_MARKS_PER_QUESTION
+
+  let normalizedNegativeMarks: number | undefined
+  if ('negativeMarks' in record && record.negativeMarks !== undefined) {
+    if (
+      typeof record.negativeMarks !== 'number' ||
+      !Number.isFinite(record.negativeMarks) ||
+      record.negativeMarks <= 0 ||
+      record.negativeMarks > effectiveMarksPerQuestion
+    ) {
+      return {
+        ok: false,
+        error: `Invalid "negativeMarks": must be a positive number greater than 0 and at most marksPerQuestion (${effectiveMarksPerQuestion}). Use a positive value like 0.25 for -0.25, or omit it for no negative marking.`,
+      }
+    }
+    normalizedNegativeMarks = record.negativeMarks
+  }
+
   const config: QuizConfig = {
     ...(normalizedTitle ? { title: normalizedTitle } : {}),
     duration,
+    ...(normalizedMarksPerQuestion !== undefined ? { marksPerQuestion: normalizedMarksPerQuestion } : {}),
+    ...(normalizedNegativeMarks !== undefined ? { negativeMarks: normalizedNegativeMarks } : {}),
     questions: normalizedQuestions,
   }
 
