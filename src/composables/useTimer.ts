@@ -36,7 +36,8 @@ export function useTimer() {
     }
   };
 
-  const submitTest = () => {
+  const submitTest = async () => {
+    if (store.isCompleted) return;
     stopQuestionTimer();
     stopTimer();
     store.isCompleted = true;
@@ -47,7 +48,7 @@ export function useTimer() {
     if (!store.currentAttemptId) {
       store.currentAttemptId = createAttemptId();
     }
-    historyStore.saveOrUpdateAttempt({
+    await historyStore.saveOrUpdateAttempt({
       id: store.currentAttemptId,
       config: store.config,
       questions: store.questions,

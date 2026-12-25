@@ -4,15 +4,24 @@ import {
   QuestionStatus,
   type AttemptRecord,
   type HistoryEntry,
+  type HistoryEntryMeta,
+  type HistoryEntryPayload,
   type HistorySummary,
   type InProgressDraft,
+  type InProgressDraftMeta,
+  type InProgressDraftPayload,
   type RawQuestion,
   type SessionConfig,
 } from '@/types'
 import { computeScoringResult, type MarkingConfig } from '@/lib/resultAnalytics'
+import {
+  IDB_STORES,
+  isIdbQuotaError,
+  isIndexedDbAvailable,
+  requestToPromise,
+  runIdbTransaction,
+} from '@/lib/indexedDb'
 
-export const HISTORY_STORAGE_KEY = 'quizHistory'
-export const DRAFTS_STORAGE_KEY = 'quizDrafts'
 export const MAX_NON_FAVORITE_HISTORY = 20
 export const MAX_SAVED_DRAFTS = 5
 
@@ -49,15 +58,8 @@ export interface SaveDraftInput {
   savedAt?: string
 }
 
+// Deep-clone to strip Vue 3 reactive Proxies so IndexedDB structured clone never throws DataCloneError.
 const cloneValue = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-
-const isQuotaError = (error: unknown): boolean => {
-  if (!(error instanceof Error)) return false
-  if (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-    return true
-  }
-  return /quota/i.test(error.message)
-}
 
 const countAnswered = (
   questions: RawQuestion[],
@@ -71,75 +73,6 @@ const countAnswered = (
     }
   }
   return count
-}
-
-const readStoredEntries = (): HistoryEntry[] => {
-  try {
-    const raw = localStorage.getItem(HISTORY_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (item): item is HistoryEntry =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        typeof item.completedAt === 'string' &&
-        Array.isArray(item.questions) &&
-        typeof item.attempts === 'object' &&
-        item.attempts !== null &&
-        typeof item.config === 'object' &&
-        item.config !== null &&
-        typeof item.summary === 'object' &&
-        item.summary !== null
-    ).map((item) => ({
-      ...item,
-      isFavorite: Boolean(item.isFavorite),
-      wasPausedOrResumed: Boolean(item.wasPausedOrResumed),
-      overtimeSec: typeof item.overtimeSec === 'number' && item.overtimeSec > 0 ? item.overtimeSec : 0,
-      // Recompute summary on load so older saved attempts automatically reflect updated scoring rules
-      // (e.g., blank subjective questions no longer showing as pending grading) while preserving custom marks.
-      summary: buildHistorySummary(
-        item.questions,
-        item.attempts,
-        item.config
-      ),
-    }))
-  } catch {
-    return []
-  }
-}
-
-const readStoredDrafts = (): InProgressDraft[] => {
-  try {
-    const raw = localStorage.getItem(DRAFTS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (item): item is InProgressDraft =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        typeof item.savedAt === 'string' &&
-        Array.isArray(item.questions) &&
-        typeof item.attempts === 'object' &&
-        item.attempts !== null &&
-        typeof item.config === 'object' &&
-        item.config !== null
-    ).map((item) => ({
-      ...item,
-      hasSeenInstructions: Boolean(item.hasSeenInstructions),
-      wasPausedOrResumed: Boolean(item.wasPausedOrResumed),
-      currentIndex: typeof item.currentIndex === 'number' ? item.currentIndex : 0,
-      timeRemainingSec: typeof item.timeRemainingSec === 'number' ? item.timeRemainingSec : 0,
-      overtimeSec: typeof item.overtimeSec === 'number' && item.overtimeSec > 0 ? item.overtimeSec : 0,
-      overtimeAccepted: Boolean(item.overtimeAccepted),
-      answeredCount: countAnswered(item.questions, item.attempts),
-    }))
-  } catch {
-    return []
-  }
 }
 
 const buildHistorySummary = (
@@ -162,54 +95,44 @@ const buildHistorySummary = (
   }
 }
 
-/**
- * Drops the oldest non-favorite entry in-place. Returns true if an entry was removed.
- */
-const dropOldestNonFavorite = (list: HistoryEntry[]): boolean => {
-  let oldestIdx = -1
+const findOldestNonFavoriteId = (
+  list: HistoryEntryMeta[],
+  excludedIds: Set<string>
+): string | null => {
+  let oldestId: string | null = null
   let oldestTime = Infinity
 
-  for (let i = 0; i < list.length; i++) {
-    if (list[i].isFavorite) continue
-    const t = new Date(list[i].completedAt).getTime()
+  for (const item of list) {
+    if (item.isFavorite || excludedIds.has(item.id)) continue
+    const t = new Date(item.completedAt).getTime()
     const safeT = Number.isNaN(t) ? 0 : t
     if (safeT <= oldestTime) {
       oldestTime = safeT
-      oldestIdx = i
+      oldestId = item.id
     }
   }
 
-  if (oldestIdx === -1) return false
-  list.splice(oldestIdx, 1)
-  return true
+  return oldestId
 }
 
-const enforceNonFavoriteCap = (list: HistoryEntry[]): number => {
-  let pruned = 0
-  while (list.filter((e) => !e.isFavorite).length > MAX_NON_FAVORITE_HISTORY) {
-    if (!dropOldestNonFavorite(list)) break
-    pruned++
-  }
-  return pruned
-}
-
-const dropOldestDraft = (list: InProgressDraft[], protectedId?: string): boolean => {
-  let oldestIdx = -1
+const findOldestDraftId = (
+  list: InProgressDraftMeta[],
+  excludedIds: Set<string>
+): string | null => {
+  let oldestId: string | null = null
   let oldestTime = Infinity
 
-  for (let i = 0; i < list.length; i++) {
-    if (list[i].id === protectedId) continue
-    const t = new Date(list[i].savedAt).getTime()
+  for (const item of list) {
+    if (excludedIds.has(item.id)) continue
+    const t = new Date(item.savedAt).getTime()
     const safeT = Number.isNaN(t) ? 0 : t
     if (safeT <= oldestTime) {
       oldestTime = safeT
-      oldestIdx = i
+      oldestId = item.id
     }
   }
 
-  if (oldestIdx === -1) return false
-  list.splice(oldestIdx, 1)
-  return true
+  return oldestId
 }
 
 export const createAttemptId = (): string => {
@@ -219,12 +142,50 @@ export const createAttemptId = (): string => {
   return `attempt_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
 }
 
+const UNAVAILABLE_DB_MESSAGE =
+  'Browser storage database is unavailable, so attempts cannot persist after closing this tab. Use Export Result (HTML, PDF, or Text Summary) to keep a copy.'
+
+const normalizeEntryMeta = (raw: HistoryEntryMeta): HistoryEntryMeta => ({
+  ...raw,
+  isFavorite: Boolean(raw.isFavorite),
+  wasPausedOrResumed: Boolean(raw.wasPausedOrResumed),
+  questionCount: typeof raw.questionCount === 'number' ? raw.questionCount : 0,
+  overtimeSec: typeof raw.overtimeSec === 'number' && raw.overtimeSec > 0 ? raw.overtimeSec : 0,
+})
+
+const normalizeDraftMeta = (raw: InProgressDraftMeta): InProgressDraftMeta => ({
+  ...raw,
+  hasSeenInstructions: Boolean(raw.hasSeenInstructions),
+  wasPausedOrResumed: Boolean(raw.wasPausedOrResumed),
+  questionCount: typeof raw.questionCount === 'number' ? raw.questionCount : 0,
+  currentIndex: typeof raw.currentIndex === 'number' ? raw.currentIndex : 0,
+  timeRemainingSec: typeof raw.timeRemainingSec === 'number' ? raw.timeRemainingSec : 0,
+  overtimeSec: typeof raw.overtimeSec === 'number' && raw.overtimeSec > 0 ? raw.overtimeSec : 0,
+  overtimeAccepted: Boolean(raw.overtimeAccepted),
+  answeredCount: typeof raw.answeredCount === 'number' ? raw.answeredCount : 0,
+})
+
 export const useQuizHistoryStore = defineStore('quizHistory', () => {
-  const entries = ref<HistoryEntry[]>(readStoredEntries())
-  const drafts = ref<InProgressDraft[]>(readStoredDrafts())
+  const entries = ref<HistoryEntryMeta[]>([])
+  const drafts = ref<InProgressDraftMeta[]>([])
+  const isHydrated = ref<boolean>(false)
+  const storageAvailable = ref<boolean>(isIndexedDbAvailable())
   const lastSaveError = ref<string | null>(null)
 
-  const sortedEntries = computed<HistoryEntry[]>(() => {
+  let hydrationPromise: Promise<void> | null = null
+  // Serialize all mutations so rapid user clicks or debounced grades never interleave or overwrite newer commits.
+  let writeChain: Promise<void> = Promise.resolve()
+
+  const withWriteLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = writeChain.then(fn, fn)
+    writeChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  const sortedEntries = computed<HistoryEntryMeta[]>(() => {
     return [...entries.value].sort((a, b) => {
       if (a.isFavorite !== b.isFavorite) {
         return a.isFavorite ? -1 : 1
@@ -235,7 +196,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     })
   })
 
-  const sortedDrafts = computed<InProgressDraft[]>(() => {
+  const sortedDrafts = computed<InProgressDraftMeta[]>(() => {
     return [...drafts.value].sort((a, b) => {
       const timeA = new Date(a.savedAt).getTime()
       const timeB = new Date(b.savedAt).getTime()
@@ -246,258 +207,601 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
   const nonFavoriteCount = computed(() => entries.value.filter((e) => !e.isFavorite).length)
   const favoriteCount = computed(() => entries.value.filter((e) => e.isFavorite).length)
 
-  const persistList = (candidate: HistoryEntry[], protectedId?: string): SaveHistoryResult => {
-    let prunedCount = enforceNonFavoriteCap(candidate)
+  /**
+   * Loads lightweight metadata lists only (no SVG payloads loaded into RAM on Home).
+   * Verifies payload key presence cheaply via `getAllKeys()` without reading payload bytes.
+   */
+  const loadMetaFromDb = async (): Promise<void> => {
+    if (!isIndexedDbAvailable()) {
+      storageAvailable.value = false
+      lastSaveError.value = UNAVAILABLE_DB_MESSAGE
+      isHydrated.value = true
+      return
+    }
 
-    while (true) {
-      try {
-        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(candidate))
-        entries.value = candidate
-        lastSaveError.value = null
-        return { saved: true, prunedCount }
-      } catch (error) {
-        if (!isQuotaError(error)) {
-          const message = 'Unable to save test history in this browser.'
-          lastSaveError.value = message
-          return { saved: false, prunedCount, error: message }
+    try {
+      const result = await runIdbTransaction(
+        [
+          IDB_STORES.ATTEMPTS_META,
+          IDB_STORES.ATTEMPTS_PAYLOAD,
+          IDB_STORES.DRAFTS_META,
+          IDB_STORES.DRAFTS_PAYLOAD,
+        ],
+        'readonly',
+        async (tx) => {
+          const [rawAttempts, attemptPayloadKeys, rawDrafts, draftPayloadKeys] = await Promise.all([
+            requestToPromise(tx.objectStore(IDB_STORES.ATTEMPTS_META).getAll() as IDBRequest<HistoryEntryMeta[]>),
+            requestToPromise(tx.objectStore(IDB_STORES.ATTEMPTS_PAYLOAD).getAllKeys()),
+            requestToPromise(tx.objectStore(IDB_STORES.DRAFTS_META).getAll() as IDBRequest<InProgressDraftMeta[]>),
+            requestToPromise(tx.objectStore(IDB_STORES.DRAFTS_PAYLOAD).getAllKeys()),
+          ])
+          return { rawAttempts, attemptPayloadKeys, rawDrafts, draftPayloadKeys }
         }
+      )
 
-        // Only auto-prune oldest non-favorite entries (never auto-delete favorites).
-        let oldestIdx = -1
-        let oldestTime = Infinity
-        for (let i = 0; i < candidate.length; i++) {
-          const item = candidate[i]
-          if (item.isFavorite || item.id === protectedId) continue
-          const t = new Date(item.completedAt).getTime()
-          const safeT = Number.isNaN(t) ? 0 : t
-          if (safeT <= oldestTime) {
-            oldestTime = safeT
-            oldestIdx = i
+      const validAttemptKeys = new Set(result.attemptPayloadKeys.map(String))
+      const validDraftKeys = new Set(result.draftPayloadKeys.map(String))
+
+      const cleanAttempts: HistoryEntryMeta[] = []
+      for (const item of result.rawAttempts) {
+        if (!item || typeof item.id !== 'string' || !item.config || !item.summary) continue
+        if (!validAttemptKeys.has(item.id)) {
+          console.warn(`Attempt "${item.id}" is missing its payload record in IndexedDB.`)
+          continue
+        }
+        cleanAttempts.push(normalizeEntryMeta(item))
+      }
+
+      const cleanDrafts: InProgressDraftMeta[] = []
+      for (const item of result.rawDrafts) {
+        if (!item || typeof item.id !== 'string' || !item.config) continue
+        if (!validDraftKeys.has(item.id)) {
+          console.warn(`Draft "${item.id}" is missing its payload record in IndexedDB.`)
+          continue
+        }
+        cleanDrafts.push(normalizeDraftMeta(item))
+      }
+
+      entries.value = cleanAttempts
+      drafts.value = cleanDrafts
+      storageAvailable.value = true
+      lastSaveError.value = null
+      isHydrated.value = true
+    } catch (error) {
+      console.warn('Failed to read history metadata from IndexedDB:', error)
+      storageAvailable.value = false
+      lastSaveError.value = UNAVAILABLE_DB_MESSAGE
+      isHydrated.value = true
+    }
+  }
+
+  const ensureHydrated = (): Promise<void> => {
+    if (isHydrated.value) return Promise.resolve()
+    if (hydrationPromise) return hydrationPromise
+    hydrationPromise = loadMetaFromDb().finally(() => {
+      hydrationPromise = null
+    })
+    return hydrationPromise
+  }
+
+  const rehydrateFromStorage = async (): Promise<void> => {
+    await writeChain
+    hydrationPromise = null
+    await loadMetaFromDb()
+  }
+
+  const saveOrUpdateAttempt = async (input: SaveAttemptInput): Promise<SaveHistoryResult> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      const clonedConfig = cloneValue(input.config)
+      const clonedQuestions = cloneValue(input.questions)
+      const clonedAttempts = cloneValue(input.attempts)
+      const summary = buildHistorySummary(
+        clonedQuestions,
+        clonedAttempts,
+        clonedConfig,
+        input.manualScores
+      )
+      const safeOvertime =
+        typeof input.overtimeSec === 'number' && input.overtimeSec > 0 ? input.overtimeSec : 0
+
+      if (!storageAvailable.value) {
+        lastSaveError.value = UNAVAILABLE_DB_MESSAGE
+        return { saved: false, prunedCount: 0, error: UNAVAILABLE_DB_MESSAGE }
+      }
+
+      const idsToDelete = new Set<string>()
+      let prunedCount = 0
+
+      while (true) {
+        try {
+          const outcome = await runIdbTransaction(
+            [IDB_STORES.ATTEMPTS_META, IDB_STORES.ATTEMPTS_PAYLOAD],
+            'readwrite',
+            async (tx) => {
+              const metaStore = tx.objectStore(IDB_STORES.ATTEMPTS_META)
+              const payloadStore = tx.objectStore(IDB_STORES.ATTEMPTS_PAYLOAD)
+
+              const [existingRaw, allMeta] = await Promise.all([
+                requestToPromise(metaStore.get(input.id) as IDBRequest<HistoryEntryMeta | undefined>),
+                requestToPromise(metaStore.getAll() as IDBRequest<HistoryEntryMeta[]>),
+              ])
+
+              const meta: HistoryEntryMeta = existingRaw
+                ? {
+                    ...existingRaw,
+                    wasPausedOrResumed: Boolean(
+                      input.wasPausedOrResumed ?? existingRaw.wasPausedOrResumed
+                    ),
+                    config: clonedConfig,
+                    questionCount: clonedQuestions.length,
+                    timeRemainingSec: input.timeRemainingSec,
+                    overtimeSec: safeOvertime,
+                    summary,
+                  }
+                : {
+                    id: input.id,
+                    completedAt: input.completedAt ?? new Date().toISOString(),
+                    isFavorite: false,
+                    wasPausedOrResumed: Boolean(input.wasPausedOrResumed),
+                    config: clonedConfig,
+                    questionCount: clonedQuestions.length,
+                    timeRemainingSec: input.timeRemainingSec,
+                    overtimeSec: safeOvertime,
+                    summary,
+                  }
+
+              const payload: HistoryEntryPayload = {
+                id: input.id,
+                questions: clonedQuestions,
+                attempts: clonedAttempts,
+              }
+
+              // Compute next list in-memory so non-favorite cap enforcement and deletes happen atomically.
+              const projected = allMeta.filter((item) => item.id !== input.id && !idsToDelete.has(item.id))
+              projected.push(meta)
+
+              const excluded = new Set<string>([input.id, ...idsToDelete])
+              const txDeletes = new Set<string>(idsToDelete)
+
+              while (projected.filter((e) => !e.isFavorite).length > MAX_NON_FAVORITE_HISTORY) {
+                const oldestId = findOldestNonFavoriteId(projected, excluded)
+                if (!oldestId) break
+                excluded.add(oldestId)
+                txDeletes.add(oldestId)
+                const removeIdx = projected.findIndex((e) => e.id === oldestId)
+                if (removeIdx !== -1) projected.splice(removeIdx, 1)
+              }
+
+              for (const deleteId of txDeletes) {
+                metaStore.delete(deleteId)
+                payloadStore.delete(deleteId)
+              }
+              metaStore.put(meta)
+              payloadStore.put(payload)
+
+              return { projected, totalDeleted: txDeletes.size }
+            }
+          )
+
+          entries.value = outcome.projected.map(normalizeEntryMeta)
+          lastSaveError.value = null
+          prunedCount = outcome.totalDeleted
+          return { saved: true, prunedCount }
+        } catch (error) {
+          if (!isIdbQuotaError(error)) {
+            const message = 'Unable to save test history in browser storage.'
+            lastSaveError.value = message
+            return { saved: false, prunedCount, error: message }
+          }
+
+          // Re-attempt in a fresh transaction after marking the oldest non-favorite for atomic removal.
+          const excluded = new Set<string>([input.id, ...idsToDelete])
+          const oldestId = findOldestNonFavoriteId(entries.value, excluded)
+          if (!oldestId) {
+            const message =
+              'Browser storage is full, so this attempt could not be saved to Recent Attempts. Delete older attempts or export HTML to keep a copy.'
+            lastSaveError.value = message
+            return { saved: false, prunedCount, error: message }
+          }
+          idsToDelete.add(oldestId)
+        }
+      }
+    })
+  }
+
+  const saveDraft = async (input: SaveDraftInput): Promise<SaveHistoryResult> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      const clonedConfig = cloneValue(input.config)
+      const clonedQuestions = cloneValue(input.questions)
+      const clonedAttempts = cloneValue(input.attempts)
+      const isStrict = Boolean(clonedConfig.strictExamClock)
+      const safeOvertime =
+        !isStrict && typeof input.overtimeSec === 'number' && input.overtimeSec > 0
+          ? input.overtimeSec
+          : 0
+      const isPaused = !isStrict && input.hasSeenInstructions
+
+      const meta: InProgressDraftMeta = {
+        id: input.id,
+        savedAt: input.savedAt ?? new Date().toISOString(),
+        hasSeenInstructions: input.hasSeenInstructions,
+        wasPausedOrResumed: Boolean(
+          input.wasPausedOrResumed ||
+          (isPaused && (input.timeRemainingSec > 0 || Boolean(input.overtimeAccepted)))
+        ),
+        config: clonedConfig,
+        questionCount: clonedQuestions.length,
+        currentIndex: Math.min(Math.max(0, input.currentIndex), Math.max(0, clonedQuestions.length - 1)),
+        timeRemainingSec: Math.max(0, input.timeRemainingSec),
+        overtimeSec: safeOvertime,
+        overtimeAccepted: !isStrict && Boolean(input.overtimeAccepted),
+        // Only keep wall-clock deadline when strictExamClock is enabled.
+        endsAt: isStrict ? input.endsAt : undefined,
+        answeredCount: countAnswered(clonedQuestions, clonedAttempts),
+      }
+
+      const payload: InProgressDraftPayload = {
+        id: input.id,
+        questions: clonedQuestions,
+        attempts: clonedAttempts,
+      }
+
+      if (!storageAvailable.value) {
+        lastSaveError.value = UNAVAILABLE_DB_MESSAGE
+        return { saved: false, prunedCount: 0, error: UNAVAILABLE_DB_MESSAGE }
+      }
+
+      const idsToDelete = new Set<string>()
+      let prunedCount = 0
+
+      while (true) {
+        try {
+          const outcome = await runIdbTransaction(
+            [IDB_STORES.DRAFTS_META, IDB_STORES.DRAFTS_PAYLOAD],
+            'readwrite',
+            async (tx) => {
+              const metaStore = tx.objectStore(IDB_STORES.DRAFTS_META)
+              const payloadStore = tx.objectStore(IDB_STORES.DRAFTS_PAYLOAD)
+              const allMeta = await requestToPromise(
+                metaStore.getAll() as IDBRequest<InProgressDraftMeta[]>
+              )
+
+              const projected = allMeta.filter((d) => d.id !== input.id && !idsToDelete.has(d.id))
+              projected.push(meta)
+
+              const excluded = new Set<string>([input.id, ...idsToDelete])
+              const txDeletes = new Set<string>(idsToDelete)
+
+              while (projected.length > MAX_SAVED_DRAFTS) {
+                const oldestId = findOldestDraftId(projected, excluded)
+                if (!oldestId) break
+                excluded.add(oldestId)
+                txDeletes.add(oldestId)
+                const removeIdx = projected.findIndex((d) => d.id === oldestId)
+                if (removeIdx !== -1) projected.splice(removeIdx, 1)
+              }
+
+              for (const deleteId of txDeletes) {
+                metaStore.delete(deleteId)
+                payloadStore.delete(deleteId)
+              }
+              metaStore.put(meta)
+              payloadStore.put(payload)
+
+              return { projected, totalDeleted: txDeletes.size }
+            }
+          )
+
+          drafts.value = outcome.projected.map(normalizeDraftMeta)
+          lastSaveError.value = null
+          prunedCount = outcome.totalDeleted
+          return { saved: true, prunedCount }
+        } catch (error) {
+          if (!isIdbQuotaError(error)) {
+            const message = 'Unable to save in-progress test in browser storage.'
+            lastSaveError.value = message
+            return { saved: false, prunedCount, error: message }
+          }
+
+          const excluded = new Set<string>([input.id, ...idsToDelete])
+          const oldestId = findOldestDraftId(drafts.value, excluded)
+          if (!oldestId) {
+            const message =
+              'Browser storage is full, so this test could not be saved for later. Delete older saved attempts or finish this test now.'
+            lastSaveError.value = message
+            return { saved: false, prunedCount, error: message }
+          }
+          idsToDelete.add(oldestId)
+        }
+      }
+    })
+  }
+
+  const getFullEntry = async (id: string): Promise<HistoryEntry | null> => {
+    await ensureHydrated()
+    if (!storageAvailable.value) return null
+    try {
+      return await runIdbTransaction(
+        [IDB_STORES.ATTEMPTS_META, IDB_STORES.ATTEMPTS_PAYLOAD],
+        'readonly',
+        async (tx) => {
+          const [meta, payload] = await Promise.all([
+            requestToPromise(
+              tx.objectStore(IDB_STORES.ATTEMPTS_META).get(id) as IDBRequest<HistoryEntryMeta | undefined>
+            ),
+            requestToPromise(
+              tx.objectStore(IDB_STORES.ATTEMPTS_PAYLOAD).get(id) as IDBRequest<HistoryEntryPayload | undefined>
+            ),
+          ])
+          if (!meta || !payload) return null
+          return {
+            ...normalizeEntryMeta(meta),
+            questions: payload.questions,
+            attempts: payload.attempts,
           }
         }
-
-        if (oldestIdx === -1) {
-          const message =
-            'Browser storage is full, so this attempt could not be saved to Recent Attempts. Delete older attempts or export HTML to keep a copy.'
-          lastSaveError.value = message
-          return { saved: false, prunedCount, error: message }
-        }
-
-        candidate.splice(oldestIdx, 1)
-        prunedCount++
-      }
+      )
+    } catch (error) {
+      console.warn(`Failed to load attempt "${id}" from IndexedDB:`, error)
+      return null
     }
   }
 
-  const persistDrafts = (candidate: InProgressDraft[], protectedId?: string): SaveHistoryResult => {
-    let prunedCount = 0
-    while (candidate.length > MAX_SAVED_DRAFTS) {
-      if (!dropOldestDraft(candidate, protectedId)) break
-      prunedCount++
+  const getFullDraft = async (id: string): Promise<InProgressDraft | null> => {
+    await ensureHydrated()
+    if (!storageAvailable.value) return null
+    try {
+      return await runIdbTransaction(
+        [IDB_STORES.DRAFTS_META, IDB_STORES.DRAFTS_PAYLOAD],
+        'readonly',
+        async (tx) => {
+          const [meta, payload] = await Promise.all([
+            requestToPromise(
+              tx.objectStore(IDB_STORES.DRAFTS_META).get(id) as IDBRequest<InProgressDraftMeta | undefined>
+            ),
+            requestToPromise(
+              tx.objectStore(IDB_STORES.DRAFTS_PAYLOAD).get(id) as IDBRequest<InProgressDraftPayload | undefined>
+            ),
+          ])
+          if (!meta || !payload) return null
+          return {
+            ...normalizeDraftMeta(meta),
+            questions: payload.questions,
+            attempts: payload.attempts,
+          }
+        }
+      )
+    } catch (error) {
+      console.warn(`Failed to load draft "${id}" from IndexedDB:`, error)
+      return null
     }
+  }
 
-    while (true) {
+  const deleteDraft = async (id: string): Promise<void> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      if (!storageAvailable.value) return
       try {
-        localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(candidate))
-        drafts.value = candidate
+        await runIdbTransaction(
+          [IDB_STORES.DRAFTS_META, IDB_STORES.DRAFTS_PAYLOAD],
+          'readwrite',
+          async (tx) => {
+            tx.objectStore(IDB_STORES.DRAFTS_META).delete(id)
+            tx.objectStore(IDB_STORES.DRAFTS_PAYLOAD).delete(id)
+          }
+        )
+        drafts.value = drafts.value.filter((d) => d.id !== id)
         lastSaveError.value = null
-        return { saved: true, prunedCount }
       } catch (error) {
-        if (!isQuotaError(error)) {
-          const message = 'Unable to save in-progress test in this browser.'
-          lastSaveError.value = message
-          return { saved: false, prunedCount, error: message }
-        }
-        if (!dropOldestDraft(candidate, protectedId)) {
-          const message =
-            'Browser storage is full, so this test could not be saved for later. Delete older saved attempts or finish this test now.'
-          lastSaveError.value = message
-          return { saved: false, prunedCount, error: message }
-        }
-        prunedCount++
+        console.warn(`Failed to delete draft "${id}":`, error)
+        lastSaveError.value = 'Unable to delete saved draft from browser storage.'
       }
-    }
+    })
   }
 
-  const saveOrUpdateAttempt = (input: SaveAttemptInput): SaveHistoryResult => {
-    const candidate = cloneValue(entries.value)
-    const clonedConfig = cloneValue(input.config)
-    const clonedQuestions = cloneValue(input.questions)
-    const clonedAttempts = cloneValue(input.attempts)
-    const summary = buildHistorySummary(
-      clonedQuestions,
-      clonedAttempts,
-      clonedConfig,
-      input.manualScores
-    )
-
-    const existingIdx = candidate.findIndex((e) => e.id === input.id)
-    const safeOvertime = typeof input.overtimeSec === 'number' && input.overtimeSec > 0 ? input.overtimeSec : 0
-    if (existingIdx !== -1) {
-      const existing = candidate[existingIdx]
-      candidate[existingIdx] = {
-        ...existing,
-        wasPausedOrResumed: Boolean(input.wasPausedOrResumed ?? existing.wasPausedOrResumed),
-        config: clonedConfig,
-        questions: clonedQuestions,
-        attempts: clonedAttempts,
-        timeRemainingSec: input.timeRemainingSec,
-        overtimeSec: safeOvertime,
-        summary,
-      }
-    } else {
-      const newEntry: HistoryEntry = {
-        id: input.id,
-        completedAt: input.completedAt ?? new Date().toISOString(),
-        isFavorite: false,
-        wasPausedOrResumed: Boolean(input.wasPausedOrResumed),
-        config: clonedConfig,
-        questions: clonedQuestions,
-        attempts: clonedAttempts,
-        timeRemainingSec: input.timeRemainingSec,
-        overtimeSec: safeOvertime,
-        summary,
-      }
-      candidate.unshift(newEntry)
-    }
-
-    return persistList(candidate, input.id)
-  }
-
-  const saveDraft = (input: SaveDraftInput): SaveHistoryResult => {
-    const candidate = cloneValue(drafts.value)
-    const clonedConfig = cloneValue(input.config)
-    const clonedQuestions = cloneValue(input.questions)
-    const clonedAttempts = cloneValue(input.attempts)
-    const isStrict = Boolean(clonedConfig.strictExamClock)
-    const safeOvertime =
-      !isStrict && typeof input.overtimeSec === 'number' && input.overtimeSec > 0
-        ? input.overtimeSec
-        : 0
-    const isPaused = !isStrict && input.hasSeenInstructions
-
-    const draft: InProgressDraft = {
-      id: input.id,
-      savedAt: input.savedAt ?? new Date().toISOString(),
-      hasSeenInstructions: input.hasSeenInstructions,
-      wasPausedOrResumed: Boolean(input.wasPausedOrResumed || (isPaused && (input.timeRemainingSec > 0 || Boolean(input.overtimeAccepted)))),
-      config: clonedConfig,
-      questions: clonedQuestions,
-      attempts: clonedAttempts,
-      currentIndex: Math.min(Math.max(0, input.currentIndex), Math.max(0, clonedQuestions.length - 1)),
-      timeRemainingSec: Math.max(0, input.timeRemainingSec),
-      overtimeSec: safeOvertime,
-      overtimeAccepted: !isStrict && Boolean(input.overtimeAccepted),
-      // Only keep wall-clock deadline when strictExamClock is enabled.
-      endsAt: isStrict ? input.endsAt : undefined,
-      answeredCount: countAnswered(clonedQuestions, clonedAttempts),
-    }
-
-    const existingIdx = candidate.findIndex((d) => d.id === input.id)
-    if (existingIdx !== -1) {
-      candidate[existingIdx] = draft
-    } else {
-      candidate.unshift(draft)
-    }
-
-    return persistDrafts(candidate, input.id)
-  }
-
-  const deleteDraft = (id: string): void => {
-    const candidate = cloneValue(drafts.value).filter((d) => d.id !== id)
-    persistDrafts(candidate)
-  }
-
-  const getDraftById = (id: string): InProgressDraft | undefined => {
-    return drafts.value.find((d) => d.id === id)
-  }
-
-  const updateAttemptManualScores = (
+  const updateAttemptManualScores = async (
     id: string,
     attempts: Record<string | number, AttemptRecord>,
     markingConfig: MarkingConfig,
     questions: RawQuestion[]
-  ): SaveHistoryResult => {
-    const candidate = cloneValue(entries.value)
-    const idx = candidate.findIndex((e) => e.id === id)
-    if (idx === -1) {
-      return { saved: false, prunedCount: 0 }
-    }
-    const clonedAttempts = cloneValue(attempts)
-    candidate[idx] = {
-      ...candidate[idx],
-      attempts: clonedAttempts,
-      summary: buildHistorySummary(questions, clonedAttempts, markingConfig),
-    }
-    return persistList(candidate, id)
+  ): Promise<SaveHistoryResult> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      if (!storageAvailable.value) {
+        return { saved: false, prunedCount: 0, error: UNAVAILABLE_DB_MESSAGE }
+      }
+      const clonedAttempts = cloneValue(attempts)
+      const clonedQuestions = cloneValue(questions)
+      const clonedConfig = cloneValue(markingConfig)
+      const summary = buildHistorySummary(clonedQuestions, clonedAttempts, clonedConfig)
+
+      try {
+        const updatedMeta = await runIdbTransaction(
+          [IDB_STORES.ATTEMPTS_META, IDB_STORES.ATTEMPTS_PAYLOAD],
+          'readwrite',
+          async (tx) => {
+            const metaStore = tx.objectStore(IDB_STORES.ATTEMPTS_META)
+            const payloadStore = tx.objectStore(IDB_STORES.ATTEMPTS_PAYLOAD)
+            const [existingMeta, existingPayload] = await Promise.all([
+              requestToPromise(metaStore.get(id) as IDBRequest<HistoryEntryMeta | undefined>),
+              requestToPromise(payloadStore.get(id) as IDBRequest<HistoryEntryPayload | undefined>),
+            ])
+            if (!existingMeta || !existingPayload) return null
+
+            const nextMeta: HistoryEntryMeta = {
+              ...existingMeta,
+              summary,
+            }
+            const nextPayload: HistoryEntryPayload = {
+              ...existingPayload,
+              attempts: clonedAttempts,
+            }
+            metaStore.put(nextMeta)
+            payloadStore.put(nextPayload)
+            return nextMeta
+          }
+        )
+
+        if (!updatedMeta) {
+          return { saved: false, prunedCount: 0 }
+        }
+        const normalized = normalizeEntryMeta(updatedMeta)
+        const idx = entries.value.findIndex((e) => e.id === id)
+        if (idx !== -1) {
+          const next = [...entries.value]
+          next[idx] = normalized
+          entries.value = next
+        }
+        lastSaveError.value = null
+        return { saved: true, prunedCount: 0 }
+      } catch (error) {
+        console.warn(`Failed to update manual scores for attempt "${id}":`, error)
+        const message = 'Unable to save updated grades in browser storage.'
+        lastSaveError.value = message
+        return { saved: false, prunedCount: 0, error: message }
+      }
+    })
   }
 
-  const toggleFavorite = (id: string): void => {
-    const candidate = cloneValue(entries.value)
-    const idx = candidate.findIndex((e) => e.id === id)
-    if (idx === -1) return
-    candidate[idx] = {
-      ...candidate[idx],
-      isFavorite: !candidate[idx].isFavorite,
-    }
-    // Persist directly without pruning when toggling off so un-starred items don't vanish abruptly.
-    try {
-      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(candidate))
-      entries.value = candidate
-      lastSaveError.value = null
-    } catch {
-      lastSaveError.value = 'Unable to update favorite status in browser storage.'
-    }
+  const toggleFavorite = async (id: string): Promise<void> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      if (!storageAvailable.value) return
+      try {
+        const updatedMeta = await runIdbTransaction(
+          [IDB_STORES.ATTEMPTS_META],
+          'readwrite',
+          async (tx) => {
+            const metaStore = tx.objectStore(IDB_STORES.ATTEMPTS_META)
+            const existing = await requestToPromise(
+              metaStore.get(id) as IDBRequest<HistoryEntryMeta | undefined>
+            )
+            if (!existing) return null
+            const nextMeta: HistoryEntryMeta = {
+              ...existing,
+              isFavorite: !existing.isFavorite,
+            }
+            metaStore.put(nextMeta)
+            return nextMeta
+          }
+        )
+        if (!updatedMeta) return
+        const idx = entries.value.findIndex((e) => e.id === id)
+        if (idx !== -1) {
+          const next = [...entries.value]
+          next[idx] = normalizeEntryMeta(updatedMeta)
+          entries.value = next
+        }
+        lastSaveError.value = null
+      } catch (error) {
+        console.warn(`Failed to toggle favorite for attempt "${id}":`, error)
+        lastSaveError.value = 'Unable to update favorite status in browser storage.'
+      }
+    })
   }
 
-  const deleteEntry = (id: string): void => {
-    const candidate = cloneValue(entries.value).filter((e) => e.id !== id)
-    persistList(candidate)
+  const deleteEntry = async (id: string): Promise<void> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      if (!storageAvailable.value) return
+      try {
+        await runIdbTransaction(
+          [IDB_STORES.ATTEMPTS_META, IDB_STORES.ATTEMPTS_PAYLOAD],
+          'readwrite',
+          async (tx) => {
+            tx.objectStore(IDB_STORES.ATTEMPTS_META).delete(id)
+            tx.objectStore(IDB_STORES.ATTEMPTS_PAYLOAD).delete(id)
+          }
+        )
+        entries.value = entries.value.filter((e) => e.id !== id)
+        lastSaveError.value = null
+      } catch (error) {
+        console.warn(`Failed to delete attempt "${id}":`, error)
+        lastSaveError.value = 'Unable to delete attempt from browser storage.'
+      }
+    })
   }
 
-  const clearNonFavorites = (): void => {
-    const candidate = cloneValue(entries.value).filter((e) => e.isFavorite)
-    persistList(candidate)
+  const clearNonFavorites = async (): Promise<void> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      if (!storageAvailable.value) return
+      try {
+        const remaining = await runIdbTransaction(
+          [IDB_STORES.ATTEMPTS_META, IDB_STORES.ATTEMPTS_PAYLOAD],
+          'readwrite',
+          async (tx) => {
+            const metaStore = tx.objectStore(IDB_STORES.ATTEMPTS_META)
+            const payloadStore = tx.objectStore(IDB_STORES.ATTEMPTS_PAYLOAD)
+            const allMeta = await requestToPromise(
+              metaStore.getAll() as IDBRequest<HistoryEntryMeta[]>
+            )
+            const favorites: HistoryEntryMeta[] = []
+            for (const item of allMeta) {
+              if (item.isFavorite) {
+                favorites.push(item)
+              } else {
+                metaStore.delete(item.id)
+                payloadStore.delete(item.id)
+              }
+            }
+            return favorites
+          }
+        )
+        entries.value = remaining.map(normalizeEntryMeta)
+        lastSaveError.value = null
+      } catch (error) {
+        console.warn('Failed to clear non-favorite attempts:', error)
+        lastSaveError.value = 'Unable to clear attempts from browser storage.'
+      }
+    })
   }
 
-  const clearAll = (): void => {
-    entries.value = []
-    lastSaveError.value = null
-    try {
-      localStorage.removeItem(HISTORY_STORAGE_KEY)
-    } catch {
-      // Ignore storage removal errors
-    }
-  }
-
-  const getEntryById = (id: string): HistoryEntry | undefined => {
-    return entries.value.find((e) => e.id === id)
-  }
-
-  const rehydrateFromStorage = (): void => {
-    entries.value = readStoredEntries()
-    drafts.value = readStoredDrafts()
-    lastSaveError.value = null
+  const clearAll = async (): Promise<void> => {
+    return withWriteLock(async () => {
+      await ensureHydrated()
+      if (!storageAvailable.value) return
+      try {
+        await runIdbTransaction(
+          [IDB_STORES.ATTEMPTS_META, IDB_STORES.ATTEMPTS_PAYLOAD],
+          'readwrite',
+          async (tx) => {
+            tx.objectStore(IDB_STORES.ATTEMPTS_META).clear()
+            tx.objectStore(IDB_STORES.ATTEMPTS_PAYLOAD).clear()
+          }
+        )
+        entries.value = []
+        lastSaveError.value = null
+      } catch (error) {
+        console.warn('Failed to clear all attempts:', error)
+        lastSaveError.value = 'Unable to clear attempts from browser storage.'
+      }
+    })
   }
 
   return {
     entries,
     drafts,
+    isHydrated,
+    storageAvailable,
     sortedEntries,
     sortedDrafts,
     nonFavoriteCount,
     favoriteCount,
     lastSaveError,
+    ensureHydrated,
     saveOrUpdateAttempt,
     saveDraft,
+    getFullEntry,
+    getFullDraft,
     deleteDraft,
-    getDraftById,
     updateAttemptManualScores,
     toggleFavorite,
     deleteEntry,
     clearNonFavorites,
     clearAll,
-    getEntryById,
     rehydrateFromStorage,
   }
 })

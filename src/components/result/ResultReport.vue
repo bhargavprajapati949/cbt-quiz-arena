@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useQuizHistoryStore } from '@/stores/quizHistory'
 import { buildResultFileBaseName } from '@/lib/resultFilename'
@@ -94,7 +94,46 @@ const incorrectManualValue = computed(() =>
   markingScheme.value.negativePenalty > 0 ? -markingScheme.value.negativePenalty : 0
 )
 
-const updateManualScore = (qId: string | number, value: string) => {
+let manualSaveTimer: ReturnType<typeof setTimeout> | null = null
+let hasPendingManualSave = false
+
+const flushManualScoreSave = () => {
+  if (manualSaveTimer !== null) {
+    clearTimeout(manualSaveTimer)
+    manualSaveTimer = null
+  }
+  if (!hasPendingManualSave) return
+  hasPendingManualSave = false
+  if (!props.standalone && store.currentAttemptId) {
+    void useQuizHistoryStore().updateAttemptManualScores(
+      store.currentAttemptId,
+      store.attempts,
+      store.config,
+      store.questions
+    )
+  }
+}
+
+const scheduleManualScoreSave = (immediate: boolean) => {
+  if (props.standalone || !store.currentAttemptId) return
+  hasPendingManualSave = true
+  if (immediate) {
+    flushManualScoreSave()
+    return
+  }
+  if (manualSaveTimer !== null) {
+    clearTimeout(manualSaveTimer)
+  }
+  manualSaveTimer = setTimeout(() => {
+    flushManualScoreSave()
+  }, 250)
+}
+
+onBeforeUnmount(() => {
+  flushManualScoreSave()
+})
+
+const updateManualScore = (qId: string | number, value: string, immediate = false) => {
   const minScore = incorrectManualValue.value
   const maxScore = markingScheme.value.marksPerQuestion
   if (value.trim() === '') {
@@ -112,15 +151,8 @@ const updateManualScore = (qId: string | number, value: string) => {
     }
   }
 
-  // Keep local history summary synchronized when grading live attempts (never touch localStorage in standalone HTML).
-  if (!props.standalone && store.currentAttemptId) {
-    useQuizHistoryStore().updateAttemptManualScores(
-      store.currentAttemptId,
-      store.attempts,
-      store.config,
-      store.questions
-    )
-  }
+  // Keep IndexedDB history summary synchronized when grading live attempts (never touch storage in standalone HTML).
+  scheduleManualScoreSave(immediate)
 }
 
 const scoringResult = computed(() => {
@@ -163,7 +195,7 @@ const getTopicBarColor = (pct: number | null): string => {
 }
 
 const quickGrade = (qId: string | number, score: number) => {
-  updateManualScore(qId, String(score))
+  updateManualScore(qId, String(score), true)
 }
 
 // --- Multi-select outcome filter + composable Marked for Review toggle ---

@@ -343,7 +343,7 @@ export function useSingleTabLock() {
     writeLock(info)
 
     sessionStore.rehydrateFromStorage()
-    historyStore.rehydrateFromStorage()
+    await historyStore.rehydrateFromStorage()
 
     // In flexible mode, clear stale deadline so useTimer restores exact flushed remaining/overtime seconds.
     if (

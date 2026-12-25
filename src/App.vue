@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { RouterView } from 'vue-router'
 import { useSingleTabLock } from '@/composables/useSingleTabLock'
+import { useQuizHistoryStore } from '@/stores/quizHistory'
 import TabLockScreen from '@/components/layout/TabLockScreen.vue'
+
+const historyStore = useQuizHistoryStore()
 
 const {
   status,
@@ -11,6 +15,10 @@ const {
   takeOver,
   keepOtherTab,
 } = useSingleTabLock()
+
+onMounted(() => {
+  void historyStore.ensureHydrated()
+})
 </script>
 
 <template>

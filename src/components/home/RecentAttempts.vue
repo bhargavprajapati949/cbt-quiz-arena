@@ -9,7 +9,7 @@ import {
 } from '@/stores/quizHistory'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useCbtEngine } from '@/composables/useCbtEngine'
-import type { HistoryEntry, InProgressDraft } from '@/types'
+import type { HistoryEntryMeta, InProgressDraftMeta } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -26,6 +26,7 @@ import {
   Clock,
   Eye,
   History,
+  Loader2,
   PauseCircle,
   Play,
   RotateCcw,
@@ -46,8 +47,10 @@ const router = useRouter()
 const { initializeTest } = useCbtEngine()
 
 const showClearDialog = ref(false)
-const pendingDeleteFavorite = ref<HistoryEntry | null>(null)
-const pendingDiscardDraft = ref<InProgressDraft | null>(null)
+const pendingDeleteFavorite = ref<HistoryEntryMeta | null>(null)
+const pendingDiscardDraft = ref<InProgressDraftMeta | null>(null)
+const busyItemId = ref<string | null>(null)
+const actionError = ref<string>('')
 
 const entries = computed(() => historyStore.sortedEntries)
 const drafts = computed(() => historyStore.sortedDrafts)
@@ -119,14 +122,14 @@ const formatDeadline = (endsAt: number): string => {
   })
 }
 
-const getDraftRemainingSec = (draft: InProgressDraft): number => {
+const getDraftRemainingSec = (draft: InProgressDraftMeta): number => {
   if (!draft.hasSeenInstructions || !draft.config.strictExamClock || !draft.endsAt) {
     return Math.max(0, draft.timeRemainingSec)
   }
   return Math.max(0, Math.round((draft.endsAt - nowMs.value) / 1000))
 }
 
-const isDraftExpired = (draft: InProgressDraft): boolean => {
+const isDraftExpired = (draft: InProgressDraftMeta): boolean => {
   return (
     draft.hasSeenInstructions &&
     Boolean(draft.config.strictExamClock) &&
@@ -135,7 +138,7 @@ const isDraftExpired = (draft: InProgressDraft): boolean => {
   )
 }
 
-const isDraftTimeUpUndecided = (draft: InProgressDraft): boolean => {
+const isDraftTimeUpUndecided = (draft: InProgressDraftMeta): boolean => {
   return (
     draft.hasSeenInstructions &&
     !draft.config.strictExamClock &&
@@ -144,7 +147,7 @@ const isDraftTimeUpUndecided = (draft: InProgressDraft): boolean => {
   )
 }
 
-const isDraftOvertime = (draft: InProgressDraft): boolean => {
+const isDraftOvertime = (draft: InProgressDraftMeta): boolean => {
   return (
     draft.hasSeenInstructions &&
     !draft.config.strictExamClock &&
@@ -157,9 +160,9 @@ const stripRetrySuffix = (title?: string): string => {
   return title.trim().replace(/\s*[—-]\s*Retry$/i, '').trim()
 }
 
-// Protect an active unsaved test session if the user dismissed the recovery modal with X and clicks an item here.
-const stashActiveSessionIfAny = () => {
-  if (!sessionStore.isActive || sessionStore.isCompleted) return
+// Protect an active unsaved test session if the user clicks an item here while an active test exists.
+const stashActiveSessionIfAny = async (): Promise<boolean> => {
+  if (!sessionStore.isActive || sessionStore.isCompleted) return true
   const id = sessionStore.currentAttemptId || createAttemptId()
   const isStrict = Boolean(sessionStore.config.strictExamClock)
   const isPaused =
@@ -170,7 +173,7 @@ const stashActiveSessionIfAny = () => {
     isStrict && sessionStore.hasSeenInstructions && sessionStore.endsAt
       ? Math.max(0, Math.round((sessionStore.endsAt - Date.now()) / 1000))
       : sessionStore.timeRemainingSec
-  historyStore.saveDraft({
+  const saved = await historyStore.saveDraft({
     id,
     config: sessionStore.config,
     questions: sessionStore.questions,
@@ -183,155 +186,221 @@ const stashActiveSessionIfAny = () => {
     wasPausedOrResumed: sessionStore.wasPausedOrResumed || isPaused,
     endsAt: isStrict ? sessionStore.endsAt : undefined,
   })
+  if (!saved.saved) {
+    actionError.value = saved.error || 'Could not save your current active test before switching.'
+    return false
+  }
+  return true
 }
 
-const resumeDraft = (draft: InProgressDraft) => {
+const resumeDraft = async (draft: InProgressDraftMeta) => {
+  if (busyItemId.value) return
   if (isDraftExpired(draft)) {
-    submitExpiredDraft(draft)
+    await submitExpiredDraft(draft)
     return
   }
-  stashActiveSessionIfAny()
-  const isStrict = Boolean(draft.config.strictExamClock)
-  const remaining = getDraftRemainingSec(draft)
-  const shouldMarkPaused = Boolean(
-    draft.wasPausedOrResumed ||
-    (!isStrict && draft.hasSeenInstructions && (remaining > 0 || Boolean(draft.overtimeAccepted)))
-  )
+  actionError.value = ''
+  busyItemId.value = draft.id
+  try {
+    const fullDraft = await historyStore.getFullDraft(draft.id)
+    if (!fullDraft) {
+      actionError.value = 'Unable to load this saved draft from browser storage.'
+      return
+    }
+    const stashed = await stashActiveSessionIfAny()
+    if (!stashed) return
 
-  sessionStore.currentAttemptId = draft.id
-  sessionStore.isActive = true
-  sessionStore.isCompleted = false
-  sessionStore.hasSeenInstructions = draft.hasSeenInstructions
-  sessionStore.wasPausedOrResumed = shouldMarkPaused
-  // Leave endsAt undefined in flexible mode so TestView restores exact remaining/overtime seconds.
-  sessionStore.endsAt = isStrict ? draft.endsAt : undefined
-  sessionStore.config = clone(draft.config)
-  sessionStore.questions = clone(draft.questions)
-  sessionStore.attempts = clone(draft.attempts)
-  sessionStore.currentIndex = Math.min(draft.currentIndex, Math.max(0, draft.questions.length - 1))
-  sessionStore.timeRemainingSec = remaining
-  sessionStore.overtimeSec = !isStrict ? (draft.overtimeSec ?? 0) : 0
-  sessionStore.overtimeAccepted = !isStrict && Boolean(draft.overtimeAccepted)
-  sessionStore.isSubmitDialogOpen = false
-  sessionStore.isInstructionsOpen = false
-  sessionStore.isTimeUpDialogOpen = false
-  historyStore.deleteDraft(draft.id)
-  router.push('/test')
+    const isStrict = Boolean(fullDraft.config.strictExamClock)
+    const remaining = getDraftRemainingSec(fullDraft)
+    const shouldMarkPaused = Boolean(
+      fullDraft.wasPausedOrResumed ||
+      (!isStrict && fullDraft.hasSeenInstructions && (remaining > 0 || Boolean(fullDraft.overtimeAccepted)))
+    )
+
+    sessionStore.currentAttemptId = fullDraft.id
+    sessionStore.isActive = true
+    sessionStore.isCompleted = false
+    sessionStore.hasSeenInstructions = fullDraft.hasSeenInstructions
+    sessionStore.wasPausedOrResumed = shouldMarkPaused
+    // Leave endsAt undefined in flexible mode so TestView restores exact remaining/overtime seconds.
+    sessionStore.endsAt = isStrict ? fullDraft.endsAt : undefined
+    sessionStore.config = clone(fullDraft.config)
+    sessionStore.questions = clone(fullDraft.questions)
+    sessionStore.attempts = clone(fullDraft.attempts)
+    sessionStore.currentIndex = Math.min(fullDraft.currentIndex, Math.max(0, fullDraft.questions.length - 1))
+    sessionStore.timeRemainingSec = remaining
+    sessionStore.overtimeSec = !isStrict ? (fullDraft.overtimeSec ?? 0) : 0
+    sessionStore.overtimeAccepted = !isStrict && Boolean(fullDraft.overtimeAccepted)
+    sessionStore.isSubmitDialogOpen = false
+    sessionStore.isInstructionsOpen = false
+    sessionStore.isTimeUpDialogOpen = false
+    await historyStore.deleteDraft(fullDraft.id)
+    router.push('/test')
+  } finally {
+    busyItemId.value = null
+  }
 }
 
-const submitExpiredDraft = (draft: InProgressDraft) => {
-  stashActiveSessionIfAny()
-  sessionStore.currentAttemptId = draft.id
-  sessionStore.isActive = true
-  sessionStore.isCompleted = true
-  sessionStore.hasSeenInstructions = true
-  sessionStore.wasPausedOrResumed = Boolean(draft.wasPausedOrResumed)
-  sessionStore.endsAt = undefined
-  sessionStore.config = clone(draft.config)
-  sessionStore.questions = clone(draft.questions)
-  sessionStore.attempts = clone(draft.attempts)
-  sessionStore.currentIndex = 0
-  sessionStore.timeRemainingSec = 0
-  sessionStore.overtimeSec = 0
-  sessionStore.overtimeAccepted = false
-  sessionStore.isSubmitDialogOpen = false
-  sessionStore.isInstructionsOpen = false
-  sessionStore.isTimeUpDialogOpen = false
+const submitExpiredDraft = async (draft: InProgressDraftMeta) => {
+  if (busyItemId.value) return
+  actionError.value = ''
+  busyItemId.value = draft.id
+  try {
+    const fullDraft = await historyStore.getFullDraft(draft.id)
+    if (!fullDraft) {
+      actionError.value = 'Unable to load this saved draft from browser storage.'
+      return
+    }
+    const stashed = await stashActiveSessionIfAny()
+    if (!stashed) return
 
-  historyStore.saveOrUpdateAttempt({
-    id: draft.id,
-    config: draft.config,
-    questions: draft.questions,
-    attempts: draft.attempts,
-    timeRemainingSec: 0,
-    overtimeSec: 0,
-    wasPausedOrResumed: draft.wasPausedOrResumed,
-  })
-  historyStore.deleteDraft(draft.id)
-  router.push('/result')
+    const saved = await historyStore.saveOrUpdateAttempt({
+      id: fullDraft.id,
+      config: fullDraft.config,
+      questions: fullDraft.questions,
+      attempts: fullDraft.attempts,
+      timeRemainingSec: 0,
+      overtimeSec: 0,
+      wasPausedOrResumed: fullDraft.wasPausedOrResumed,
+    })
+    if (!saved.saved) {
+      actionError.value = saved.error || 'Could not save completed result to browser storage.'
+      return
+    }
+
+    sessionStore.currentAttemptId = fullDraft.id
+    sessionStore.isActive = true
+    sessionStore.isCompleted = true
+    sessionStore.hasSeenInstructions = true
+    sessionStore.wasPausedOrResumed = Boolean(fullDraft.wasPausedOrResumed)
+    sessionStore.endsAt = undefined
+    sessionStore.config = clone(fullDraft.config)
+    sessionStore.questions = clone(fullDraft.questions)
+    sessionStore.attempts = clone(fullDraft.attempts)
+    sessionStore.currentIndex = 0
+    sessionStore.timeRemainingSec = 0
+    sessionStore.overtimeSec = 0
+    sessionStore.overtimeAccepted = false
+    sessionStore.isSubmitDialogOpen = false
+    sessionStore.isInstructionsOpen = false
+    sessionStore.isTimeUpDialogOpen = false
+
+    await historyStore.deleteDraft(fullDraft.id)
+    router.push('/result')
+  } finally {
+    busyItemId.value = null
+  }
 }
 
-const requestDiscardDraft = (draft: InProgressDraft) => {
+const requestDiscardDraft = async (draft: InProgressDraftMeta) => {
   if (draft.answeredCount > 0) {
     pendingDiscardDraft.value = draft
     return
   }
-  historyStore.deleteDraft(draft.id)
+  await historyStore.deleteDraft(draft.id)
 }
 
-const confirmDiscardDraft = () => {
+const confirmDiscardDraft = async () => {
   if (pendingDiscardDraft.value) {
-    historyStore.deleteDraft(pendingDiscardDraft.value.id)
+    await historyStore.deleteDraft(pendingDiscardDraft.value.id)
   }
   pendingDiscardDraft.value = null
 }
 
-const viewResult = (entry: HistoryEntry) => {
-  stashActiveSessionIfAny()
-  sessionStore.currentAttemptId = entry.id
-  sessionStore.isActive = true
-  sessionStore.isCompleted = true
-  sessionStore.hasSeenInstructions = true
-  sessionStore.wasPausedOrResumed = Boolean(entry.wasPausedOrResumed)
-  sessionStore.endsAt = undefined
-  sessionStore.config = clone(entry.config)
-  sessionStore.questions = clone(entry.questions)
-  sessionStore.attempts = clone(entry.attempts)
-  sessionStore.currentIndex = 0
-  sessionStore.timeRemainingSec = entry.timeRemainingSec
-  sessionStore.overtimeSec = entry.overtimeSec ?? 0
-  sessionStore.overtimeAccepted = (entry.overtimeSec ?? 0) > 0
-  sessionStore.isSubmitDialogOpen = false
-  sessionStore.isInstructionsOpen = false
-  sessionStore.isTimeUpDialogOpen = false
-  router.push('/result')
-}
-
-const retakeAttempt = (entry: HistoryEntry) => {
-  stashActiveSessionIfAny()
-  const clonedQuestions = clone(entry.questions)
-  const cleanTitle = stripRetrySuffix(entry.config.title)
-  initializeTest(
-    {
-      ...(cleanTitle ? { title: cleanTitle } : {}),
-      duration: Math.max(1, entry.config.duration || clonedQuestions.length),
-      questions: clonedQuestions,
-    },
-    entry.config.enableNegativeMarking,
-    {
-      marksPerQuestion: entry.config.marksPerQuestion,
-      negativeMarks: entry.config.negativeMarks,
-      allowOtherOption: entry.config.allowOtherOption ?? true,
-      enableKeyboardShortcuts: entry.config.enableKeyboardShortcuts ?? false,
-      shuffleQuestions: entry.config.shuffleQuestions ?? false,
-      shuffleOptions: entry.config.shuffleOptions ?? false,
-      strictExamClock: entry.config.strictExamClock ?? false,
+const viewResult = async (entry: HistoryEntryMeta) => {
+  if (busyItemId.value) return
+  actionError.value = ''
+  busyItemId.value = entry.id
+  try {
+    const fullEntry = await historyStore.getFullEntry(entry.id)
+    if (!fullEntry) {
+      actionError.value = 'Unable to load this attempt from browser storage.'
+      return
     }
-  )
-  router.push('/test')
+    const stashed = await stashActiveSessionIfAny()
+    if (!stashed) return
+
+    sessionStore.currentAttemptId = fullEntry.id
+    sessionStore.isActive = true
+    sessionStore.isCompleted = true
+    sessionStore.hasSeenInstructions = true
+    sessionStore.wasPausedOrResumed = Boolean(fullEntry.wasPausedOrResumed)
+    sessionStore.endsAt = undefined
+    sessionStore.config = clone(fullEntry.config)
+    sessionStore.questions = clone(fullEntry.questions)
+    sessionStore.attempts = clone(fullEntry.attempts)
+    sessionStore.currentIndex = 0
+    sessionStore.timeRemainingSec = fullEntry.timeRemainingSec
+    sessionStore.overtimeSec = fullEntry.overtimeSec ?? 0
+    sessionStore.overtimeAccepted = (fullEntry.overtimeSec ?? 0) > 0
+    sessionStore.isSubmitDialogOpen = false
+    sessionStore.isInstructionsOpen = false
+    sessionStore.isTimeUpDialogOpen = false
+    router.push('/result')
+  } finally {
+    busyItemId.value = null
+  }
 }
 
-const handleClearNonFavorites = () => {
-  historyStore.clearNonFavorites()
+const retakeAttempt = async (entry: HistoryEntryMeta) => {
+  if (busyItemId.value) return
+  actionError.value = ''
+  busyItemId.value = entry.id
+  try {
+    const fullEntry = await historyStore.getFullEntry(entry.id)
+    if (!fullEntry) {
+      actionError.value = 'Unable to load this attempt from browser storage.'
+      return
+    }
+    const stashed = await stashActiveSessionIfAny()
+    if (!stashed) return
+
+    const clonedQuestions = clone(fullEntry.questions)
+    const cleanTitle = stripRetrySuffix(fullEntry.config.title)
+    initializeTest(
+      {
+        ...(cleanTitle ? { title: cleanTitle } : {}),
+        duration: Math.max(1, fullEntry.config.duration || clonedQuestions.length),
+        questions: clonedQuestions,
+      },
+      fullEntry.config.enableNegativeMarking,
+      {
+        marksPerQuestion: fullEntry.config.marksPerQuestion,
+        negativeMarks: fullEntry.config.negativeMarks,
+        allowOtherOption: fullEntry.config.allowOtherOption ?? true,
+        enableKeyboardShortcuts: fullEntry.config.enableKeyboardShortcuts ?? false,
+        shuffleQuestions: fullEntry.config.shuffleQuestions ?? false,
+        shuffleOptions: fullEntry.config.shuffleOptions ?? false,
+        strictExamClock: fullEntry.config.strictExamClock ?? false,
+      }
+    )
+    router.push('/test')
+  } finally {
+    busyItemId.value = null
+  }
+}
+
+const handleClearNonFavorites = async () => {
+  await historyStore.clearNonFavorites()
   showClearDialog.value = false
 }
 
-const handleClearAll = () => {
-  historyStore.clearAll()
+const handleClearAll = async () => {
+  await historyStore.clearAll()
   showClearDialog.value = false
 }
 
-const requestDelete = (entry: HistoryEntry) => {
+const requestDelete = async (entry: HistoryEntryMeta) => {
   if (entry.isFavorite) {
     pendingDeleteFavorite.value = entry
     return
   }
-  historyStore.deleteEntry(entry.id)
+  await historyStore.deleteEntry(entry.id)
 }
 
-const confirmDeleteFavorite = () => {
+const confirmDeleteFavorite = async () => {
   if (pendingDeleteFavorite.value) {
-    historyStore.deleteEntry(pendingDeleteFavorite.value.id)
+    await historyStore.deleteEntry(pendingDeleteFavorite.value.id)
   }
   pendingDeleteFavorite.value = null
 }
@@ -375,6 +444,13 @@ const confirmDeleteFavorite = () => {
     </CardHeader>
 
     <CardContent class="space-y-2.5">
+      <p
+        v-if="actionError || historyStore.lastSaveError"
+        class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+      >
+        {{ actionError || historyStore.lastSaveError }}
+      </p>
+
       <!-- Saved In-Progress Drafts -->
       <div
         v-for="draft in drafts"
@@ -431,7 +507,7 @@ const confirmDeleteFavorite = () => {
             </span>
           </div>
           <div class="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-            <span class="whitespace-nowrap">Saved {{ formatAttemptDate(draft.savedAt) }} · {{ draft.answeredCount }}/{{ draft.questions.length }} answered</span>
+            <span class="whitespace-nowrap">Saved {{ formatAttemptDate(draft.savedAt) }} · {{ draft.answeredCount }}/{{ draft.questionCount }} answered</span>
             <span
               v-if="isDraftExpired(draft)"
               class="whitespace-nowrap font-medium text-red-700 dark:text-red-300"
@@ -474,9 +550,17 @@ const confirmDeleteFavorite = () => {
             type="button"
             size="sm"
             class="h-9 sm:h-8 text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white"
+            :disabled="busyItemId === draft.id"
             @click="submitExpiredDraft(draft)"
           >
-            <BarChart3 class="h-3.5 w-3.5" />
+            <Loader2
+              v-if="busyItemId === draft.id"
+              class="h-3.5 w-3.5 animate-spin"
+            />
+            <BarChart3
+              v-else
+              class="h-3.5 w-3.5"
+            />
             Submit &amp; View Result
           </Button>
           <template v-else-if="isDraftTimeUpUndecided(draft)">
@@ -484,9 +568,17 @@ const confirmDeleteFavorite = () => {
               type="button"
               size="sm"
               class="h-9 sm:h-8 text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white"
+              :disabled="busyItemId === draft.id"
               @click="submitExpiredDraft(draft)"
             >
-              <BarChart3 class="h-3.5 w-3.5" />
+              <Loader2
+                v-if="busyItemId === draft.id"
+                class="h-3.5 w-3.5 animate-spin"
+              />
+              <BarChart3
+                v-else
+                class="h-3.5 w-3.5"
+              />
               Submit
             </Button>
             <Button
@@ -494,6 +586,7 @@ const confirmDeleteFavorite = () => {
               variant="outline"
               size="sm"
               class="h-9 sm:h-8 text-xs gap-1"
+              :disabled="busyItemId === draft.id"
               @click="resumeDraft(draft)"
             >
               <Timer class="h-3.5 w-3.5" />
@@ -505,9 +598,17 @@ const confirmDeleteFavorite = () => {
             type="button"
             size="sm"
             class="h-9 sm:h-8 text-xs gap-1 bg-blue-600 hover:bg-blue-700 text-white"
+            :disabled="busyItemId === draft.id"
             @click="resumeDraft(draft)"
           >
-            <Play class="h-3.5 w-3.5" />
+            <Loader2
+              v-if="busyItemId === draft.id"
+              class="h-3.5 w-3.5 animate-spin"
+            />
+            <Play
+              v-else
+              class="h-3.5 w-3.5"
+            />
             {{ isDraftOvertime(draft) ? 'Resume Overtime' : 'Resume' }}
           </Button>
           <Button
@@ -515,6 +616,7 @@ const confirmDeleteFavorite = () => {
             variant="ghost"
             size="icon"
             class="h-9 w-9 sm:h-8 sm:w-8 text-muted-foreground hover:text-destructive ml-auto sm:ml-0"
+            :disabled="busyItemId === draft.id"
             :aria-label="`Discard ${draft.config.title || 'Quiz'} draft`"
             @click="requestDiscardDraft(draft)"
           >
@@ -580,7 +682,7 @@ const confirmDeleteFavorite = () => {
               </span>
             </div>
             <div class="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-              <span class="whitespace-nowrap">{{ formatAttemptDate(entry.completedAt) }} · {{ entry.questions.length }} Qs</span>
+              <span class="whitespace-nowrap">{{ formatAttemptDate(entry.completedAt) }} · {{ entry.questionCount }} Qs</span>
               <span class="whitespace-nowrap">
                 <strong class="font-medium text-foreground">
                   {{ entry.summary.total.toFixed(2) }} / {{ entry.summary.maxMarks }} ({{ entry.summary.scorePct.toFixed(1) }}%)
@@ -599,9 +701,17 @@ const confirmDeleteFavorite = () => {
             variant="outline"
             size="sm"
             class="h-9 sm:h-8 text-xs gap-1"
+            :disabled="busyItemId === entry.id"
             @click="viewResult(entry)"
           >
-            <Eye class="h-3.5 w-3.5" />
+            <Loader2
+              v-if="busyItemId === entry.id"
+              class="h-3.5 w-3.5 animate-spin"
+            />
+            <Eye
+              v-else
+              class="h-3.5 w-3.5"
+            />
             View Result
           </Button>
           <Button
@@ -609,6 +719,7 @@ const confirmDeleteFavorite = () => {
             variant="outline"
             size="sm"
             class="h-9 sm:h-8 text-xs gap-1"
+            :disabled="busyItemId === entry.id"
             @click="retakeAttempt(entry)"
           >
             <RotateCcw class="h-3.5 w-3.5" />
@@ -619,6 +730,7 @@ const confirmDeleteFavorite = () => {
             variant="ghost"
             size="icon"
             class="h-9 w-9 sm:h-8 sm:w-8 text-muted-foreground hover:text-destructive ml-auto sm:ml-0"
+            :disabled="busyItemId === entry.id"
             :aria-label="`Delete ${entry.config.title || 'Quiz'} attempt`"
             @click="requestDelete(entry)"
           >

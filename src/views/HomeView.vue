@@ -297,6 +297,7 @@ const hasActiveSession = computed(() => store.isActive && !store.isCompleted)
 
 const resumeNowMs = ref<number>(Date.now())
 const resumeSaveError = ref<string>('')
+const isSavingResume = ref<boolean>(false)
 let resumeTickInterval: number | null = null
 
 const stopResumeTicker = () => {
@@ -612,52 +613,65 @@ const continueFromRecoveryOvertime = () => {
   router.push('/test')
 }
 
-const submitExpiredSession = () => {
-  store.timeRemainingSec = 0
-  store.overtimeSec = 0
-  store.overtimeAccepted = false
-  store.endsAt = undefined
-  store.isCompleted = true
-  if (!store.currentAttemptId) {
-    store.currentAttemptId = createAttemptId()
+const submitExpiredSession = async () => {
+  if (isSavingResume.value) return
+  isSavingResume.value = true
+  resumeSaveError.value = ''
+  try {
+    store.timeRemainingSec = 0
+    store.overtimeSec = 0
+    store.overtimeAccepted = false
+    store.endsAt = undefined
+    store.isCompleted = true
+    if (!store.currentAttemptId) {
+      store.currentAttemptId = createAttemptId()
+    }
+    await historyStore.saveOrUpdateAttempt({
+      id: store.currentAttemptId,
+      config: store.config,
+      questions: store.questions,
+      attempts: store.attempts,
+      timeRemainingSec: 0,
+      overtimeSec: 0,
+      wasPausedOrResumed: store.wasPausedOrResumed,
+    })
+    showResumeDialog.value = false
+    router.push('/result')
+  } finally {
+    isSavingResume.value = false
   }
-  historyStore.saveOrUpdateAttempt({
-    id: store.currentAttemptId,
-    config: store.config,
-    questions: store.questions,
-    attempts: store.attempts,
-    timeRemainingSec: 0,
-    overtimeSec: 0,
-    wasPausedOrResumed: store.wasPausedOrResumed,
-  })
-  showResumeDialog.value = false
-  router.push('/result')
 }
 
 const saveSessionForLater = async () => {
+  if (isSavingResume.value) return
+  isSavingResume.value = true
   resumeSaveError.value = ''
-  const id = store.currentAttemptId || createAttemptId()
-  const isPaused = !isStrictSession.value && store.hasSeenInstructions && (effectiveResumeRemainingSec.value > 0 || Boolean(store.overtimeAccepted))
-  const saved = historyStore.saveDraft({
-    id,
-    config: store.config,
-    questions: store.questions,
-    attempts: store.attempts,
-    currentIndex: store.currentIndex,
-    timeRemainingSec: effectiveResumeRemainingSec.value,
-    overtimeSec: isStrictSession.value ? 0 : store.overtimeSec,
-    overtimeAccepted: !isStrictSession.value && Boolean(store.overtimeAccepted),
-    hasSeenInstructions: store.hasSeenInstructions,
-    wasPausedOrResumed: store.wasPausedOrResumed || isPaused,
-    endsAt: isStrictSession.value ? store.endsAt : undefined,
-  })
-  if (!saved.saved) {
-    resumeSaveError.value = saved.error || 'Could not save this test for later.'
-    return
+  try {
+    const id = store.currentAttemptId || createAttemptId()
+    const isPaused = !isStrictSession.value && store.hasSeenInstructions && (effectiveResumeRemainingSec.value > 0 || Boolean(store.overtimeAccepted))
+    const saved = await historyStore.saveDraft({
+      id,
+      config: store.config,
+      questions: store.questions,
+      attempts: store.attempts,
+      currentIndex: store.currentIndex,
+      timeRemainingSec: effectiveResumeRemainingSec.value,
+      overtimeSec: isStrictSession.value ? 0 : store.overtimeSec,
+      overtimeAccepted: !isStrictSession.value && Boolean(store.overtimeAccepted),
+      hasSeenInstructions: store.hasSeenInstructions,
+      wasPausedOrResumed: store.wasPausedOrResumed || isPaused,
+      endsAt: isStrictSession.value ? store.endsAt : undefined,
+    })
+    if (!saved.saved) {
+      resumeSaveError.value = saved.error || 'Could not save this test for later.'
+      return
+    }
+    discardTest()
+    showResumeDialog.value = false
+    await checkAndLoadRemoteQuiz()
+  } finally {
+    isSavingResume.value = false
   }
-  discardTest()
-  showResumeDialog.value = false
-  await checkAndLoadRemoteQuiz()
 }
 
 const discardAndRestart = async () => {
@@ -1359,6 +1373,7 @@ const copyPrompt = async () => {
               type="button"
               variant="outline"
               class="w-full sm:w-auto gap-1.5"
+              :disabled="isSavingResume"
               @click="discardAndRestart"
             >
               <Trash2 class="h-4 w-4" />
@@ -1367,6 +1382,7 @@ const copyPrompt = async () => {
             <Button
               type="button"
               class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+              :disabled="isSavingResume"
               @click="submitExpiredSession"
             >
               <BarChart3 class="h-4 w-4" />
@@ -1378,6 +1394,7 @@ const copyPrompt = async () => {
             <Button
               type="button"
               class="w-full bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+              :disabled="isSavingResume"
               @click="submitExpiredSession"
             >
               <Send class="h-4 w-4 shrink-0" />
@@ -1387,6 +1404,7 @@ const copyPrompt = async () => {
               type="button"
               variant="outline"
               class="w-full h-auto min-h-[40px] py-2 whitespace-normal gap-1.5"
+              :disabled="isSavingResume"
               @click="continueFromRecoveryOvertime"
             >
               <Timer class="h-4 w-4 shrink-0" />
@@ -1396,6 +1414,7 @@ const copyPrompt = async () => {
               type="button"
               variant="outline"
               class="w-full h-auto min-h-[40px] py-2 whitespace-normal gap-1.5"
+              :disabled="isSavingResume"
               @click="saveSessionForLater"
             >
               <Bookmark class="h-4 w-4 shrink-0" />
@@ -1405,6 +1424,7 @@ const copyPrompt = async () => {
               type="button"
               variant="ghost"
               class="w-full gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10"
+              :disabled="isSavingResume"
               @click="discardAndRestart"
             >
               <Trash2 class="h-4 w-4 shrink-0" />
@@ -1416,6 +1436,7 @@ const copyPrompt = async () => {
             <Button
               type="button"
               class="w-full bg-blue-600 hover:bg-blue-700 text-white gap-1.5"
+              :disabled="isSavingResume"
               @click="resumeTest"
             >
               <Play class="h-4 w-4 shrink-0" />
@@ -1425,6 +1446,7 @@ const copyPrompt = async () => {
               type="button"
               variant="outline"
               class="w-full h-auto min-h-[40px] py-2 whitespace-normal gap-1.5"
+              :disabled="isSavingResume"
               @click="saveSessionForLater"
             >
               <Bookmark class="h-4 w-4 shrink-0" />
@@ -1434,6 +1456,7 @@ const copyPrompt = async () => {
               type="button"
               variant="ghost"
               class="w-full gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10"
+              :disabled="isSavingResume"
               @click="discardAndRestart"
             >
               <Trash2 class="h-4 w-4 shrink-0" />

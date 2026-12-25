@@ -95,31 +95,51 @@ export interface HistorySummary {
   accuracyPct: number | null;
 }
 
-export interface HistoryEntry {
+export interface HistoryEntryMeta {
   id: string;
   completedAt: string; // ISO string
   isFavorite: boolean;
   wasPausedOrResumed?: boolean;
   config: SessionConfig;
-  questions: RawQuestion[];
-  attempts: Record<string | number, AttemptRecord>;
+  questionCount: number;
   timeRemainingSec: number;
   overtimeSec?: number;
   summary: HistorySummary;
 }
 
-export interface InProgressDraft {
+export interface HistoryEntryPayload {
+  id: string;
+  questions: RawQuestion[];
+  attempts: Record<string | number, AttemptRecord>;
+}
+
+export interface HistoryEntry extends HistoryEntryMeta {
+  questions: RawQuestion[];
+  attempts: Record<string | number, AttemptRecord>;
+}
+
+export interface InProgressDraftMeta {
   id: string;
   savedAt: string; // ISO string
   hasSeenInstructions: boolean;
   wasPausedOrResumed?: boolean;
   config: SessionConfig;
-  questions: RawQuestion[];
-  attempts: Record<string | number, AttemptRecord>;
+  questionCount: number;
   currentIndex: number;
   timeRemainingSec: number;
   overtimeSec?: number;
   overtimeAccepted?: boolean;
   endsAt?: number; // Defined only when strictExamClock is true
   answeredCount: number;
+}
+
+export interface InProgressDraftPayload {
+  id: string;
+  questions: RawQuestion[];
+  attempts: Record<string | number, AttemptRecord>;
+}
+
+export interface InProgressDraft extends InProgressDraftMeta {
+  questions: RawQuestion[];
+  attempts: Record<string | number, AttemptRecord>;
 }

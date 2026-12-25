@@ -104,4 +104,4 @@ npm run build     # Builds standalone HTML template, type-checks, and builds dis
 
 ## 🔒 Privacy
 
-Everything runs **100% client-side in your browser**. Quiz files, answers, timers, and results are never uploaded to any server.
+Everything runs **100% client-side in your browser**. Quiz files, answers, timers, and results are never uploaded to any server. Completed history and saved drafts are stored locally in IndexedDB (splitting lightweight summaries from full quiz payloads so large SVG-heavy tests stay fast).
