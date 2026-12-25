@@ -133,6 +133,71 @@ export const useTestSessionStore = defineStore('testSession', () => {
     return counts;
   });
 
+  const rehydrateFromStorage = () => {
+    const raw = safeStorageGet('testSession');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as Partial<{
+          currentAttemptId: string | null;
+          isActive: boolean;
+          isCompleted: boolean;
+          hasSeenInstructions: boolean;
+          wasPausedOrResumed: boolean;
+          endsAt: number;
+          config: SessionConfig;
+          questions: RawQuestion[];
+          attempts: Record<string | number, AttemptRecord>;
+          currentIndex: number;
+          timeRemainingSec: number;
+          overtimeSec: number;
+          overtimeAccepted: boolean;
+        }>;
+        currentAttemptId.value = typeof parsed.currentAttemptId === 'string' ? parsed.currentAttemptId : null;
+        isActive.value = Boolean(parsed.isActive);
+        isCompleted.value = Boolean(parsed.isCompleted);
+        hasSeenInstructions.value = Boolean(parsed.hasSeenInstructions);
+        wasPausedOrResumed.value = Boolean(parsed.wasPausedOrResumed);
+        endsAt.value = typeof parsed.endsAt === 'number' ? parsed.endsAt : undefined;
+        config.value = parsed.config ? { ...createDefaultConfig(), ...parsed.config } : createDefaultConfig();
+        questions.value = Array.isArray(parsed.questions) ? parsed.questions : [];
+        attempts.value = parsed.attempts && typeof parsed.attempts === 'object' ? parsed.attempts : {};
+        currentIndex.value = typeof parsed.currentIndex === 'number' ? parsed.currentIndex : 0;
+        timeRemainingSec.value = typeof parsed.timeRemainingSec === 'number' ? parsed.timeRemainingSec : 0;
+        overtimeSec.value = typeof parsed.overtimeSec === 'number' && parsed.overtimeSec > 0 ? parsed.overtimeSec : 0;
+        overtimeAccepted.value = Boolean(parsed.overtimeAccepted);
+      } catch {
+        // Ignore malformed snapshot and leave defaults intact
+      }
+    } else {
+      currentAttemptId.value = null;
+      isActive.value = false;
+      isCompleted.value = false;
+      hasSeenInstructions.value = false;
+      wasPausedOrResumed.value = false;
+      endsAt.value = undefined;
+      config.value = createDefaultConfig();
+      questions.value = [];
+      attempts.value = {};
+      currentIndex.value = 0;
+      timeRemainingSec.value = 0;
+      overtimeSec.value = 0;
+      overtimeAccepted.value = false;
+    }
+
+    const latestTheme = safeStorageGet('theme');
+    if (latestTheme === 'dark' || latestTheme === 'light') {
+      isDarkMode.value = latestTheme === 'dark';
+    }
+    const latestFontScale = safeStorageGet('fontScale');
+    if (latestFontScale === 'sm' || latestFontScale === 'md' || latestFontScale === 'lg') {
+      fontScale.value = latestFontScale;
+    }
+
+    isSubmitDialogOpen.value = false;
+    isInstructionsOpen.value = false;
+    isTimeUpDialogOpen.value = false;
+  };
+
   const clearSession = () => {
     currentAttemptId.value = null;
     isActive.value = false;
@@ -173,6 +238,7 @@ export const useTestSessionStore = defineStore('testSession', () => {
     isInstructionsOpen,
     isTimeUpDialogOpen,
     sessionStats,
+    rehydrateFromStorage,
     clearSession,
   };
 }, {

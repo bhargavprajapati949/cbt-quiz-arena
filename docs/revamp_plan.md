@@ -2,7 +2,7 @@
 
 > **Purpose:** Single source of truth and stage-wise implementation tracker for the SEO, UI/UX, Accessibility, CBT Parity, and Product Architecture revamp of CBT Quiz Arena.
 >
-> **Status:** Stage 1, Stage 2, Stage 3, Stage 4A, Stage 4C & Stage 4D complete and verified live on Chrome (Desktop + Mobile, Light + Dark). Stage 4B (optional i18n/schema/IndexedDB) and Stage 5 (Future Backlog) remain.
+> **Status:** Stage 1, Stage 2, Stage 3, Stage 4A, Stage 4C, Stage 4D & Stage 4E complete and verified live on Chrome (Desktop + Mobile, Light + Dark, two-tab tested). Stage 4B (optional i18n/schema/IndexedDB) and Stage 5 (Future Backlog) remain.
 
 ---
 
@@ -313,6 +313,17 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
   - Forward & restore `overtimeSec` and `strictExamClock` in `exportInteractiveHtml`, `exportStandaloneUpdatedHtml`, and `src/standalone/main.ts`.
   - In `exportAiReport.ts`: keep **no extra Slowest Questions section** — include `- **Time Spent:** ... (incl. ... overtime)` and `- **Overtime Used:** ...` alongside existing per-question `**Time Spent:**`, plus a concise overtime-pacing cue in `AI Tutor Instructions`.
 
+#### 4E. Strict Route Guards & Single-Active-Tab Lock
+- [x] **Strict route guards (`src/router/index.ts`):** Block mid-test `/#/result` access (redirects to `/#/test` — eliminates answer-leak bug even in a single tab) and completed `/#/test` access (redirects to `/#/result` with no flash).
+- [x] **Single-active-tab lock across all routes (`useSingleTabLock.ts`, `TabLockScreen.vue`, `App.vue`):**
+  - Uses `BroadcastChannel('cbt-quiz-arena-tab-lock')` (`PING`/`PONG`/`CLAIM`/`FLUSH_ACK`/`RELEASE`) + `localStorage` heartbeat (`activeTabLock`, 2s tick, >6s stale expiry) with memory-only `TAB_ID` (catches `Duplicate Tab`).
+  - Unmounts `<RouterView />` when blocked/displaced so inactive tabs never show `Time's Up!` on Home, run zombie timers, or overwrite `localStorage`.
+  - **`Move Test to This Tab` / `Use This Tab Instead`** flushes the active tab, rehydrates `testSession` & `quizHistory` fresh from `localStorage`, restores exact remaining/overtime seconds, syncs the route (routing `/` → `/#/test` directly when taking over an active test so `Time's Up!` never appears on the Homepage), and keeps the button label matched with the `otherTabClosed` hint.
+  - **`Keep Other Tab Active`** shows an honest inactive screen (*"You can safely close this tab and switch back..."* — skips blocked `window.close()` and impossible cross-window focus).
+  - Locked Home recovery modal (`showResumeDialog` hides close `X` and blocks Escape/outside-click dismissal; adds **`Save for Later`** in `Time Limit Reached`) so undecided `Time Up` sessions are never silently left in `localStorage`.
+  - Guarded `startQuestionTimer()` in `TestView.vue` `onMounted` so mounting directly into `Time's Up!` or a completed session does not tick `timeSpentSec`.
+  - Standalone offline `.html` result exports remain completely unaffected.
+
 ---
 
 ### Stage 5 — Future Backlog
@@ -365,3 +376,5 @@ All new fields are optional so existing quiz JSON files keep working unchanged. 
 | 2026-12-22 | Subjective grading UX polish: renamed `Recent Attempts` badge from `"N pending"` to **`"N to grade"`** with tooltip; updated `resultAnalytics.ts`, `ResultReport.vue`, `exportAiReport.ts`, and `quizHistory.ts` so blank/skipped subjective and empty `"Other"` responses are treated as **Unattempted (0 marks)** (recomputing `localStorage` summaries on load; no legacy blank-graded exception). |
 | 2026-12-24 | Planned **Stage 4D (`Strict exam clock` & Overtime Mode)**: merged `pauseOnClose` + `allowOvertime` into a single primary toggle **`Strict exam clock`** (moved outside Advanced Settings, **default `OFF`**, Option A clean break with no legacy `pauseOnClose` migration), restoring Advanced Settings to a 2×2 grid; documented `overtimeSec`/`overtimeAccepted` model (preserving `-1` sentinel), non-dismissible `Time's Up!` modal, non-stacking `Submit Test?` behavior, 4 flexible / 2 strict recovery & draft states, inline overtime bar + orange `+HH:MM:SS` pill, distinct overtime vs resumed badges, Result/HTML forwarding, and lean AI `.md` overtime stats (no extra Slowest Questions section). |
 | 2026-12-24 | Completed **Stage 4D (`Strict exam clock` & Overtime Mode)**: removed `pauseOnClose` cleanly (zero stray references), added primary `Strict exam clock` toggle (default `OFF`, short hint + pinned `(i)` tooltip) & restored 2×2 Advanced Settings, added `overtimeSec`/`overtimeAccepted` + `computeTotalTimeSpentSec`, created non-dismissible `TimeUpDialog.vue` (`hideCloseButton` on `DialogContent`), updated `useTimer`, `HeaderBar` (`+HH:MM:SS`), `QuestionDisplay` overtime banner, `InstructionsDialog`, `SubmitConfirmationDialog`, `HomeView` 2-strict/4-flexible recovery modal, `RecentAttempts` (`Time Up` / `Overtime` / `Paused` drafts & `+Xm Ys overtime` completed badge), `ResultReport`/`ResultView`/`standalone/main.ts`, and `exportAiReport.ts`. Verified via `type-check`, `lint`, `build`, 8/8 logic assertions, and live 1-min Chrome QA (fixed Result KPI spacing/color, `1 minute` singularization, and crisp mobile Submit overtime line). |
+| 2026-12-24 | Completed **Stage 4E (Strict Route Guards & Single-Active-Tab Lock)**: tightened `src/router/index.ts` guards (prevents mid-test `/#/result` answer leak & completed `/#/test` flash), added `rehydrateFromStorage()` on `testSession` & `quizHistory`, created `useSingleTabLock.ts` (`BroadcastChannel` + `localStorage` heartbeat, memory-only `TAB_ID`, flush-ACK handoff, stale crash recovery) & `TabLockScreen.vue`, and gated `<RouterView />` in `App.vue` across all routes (standalone `.html` unaffected). Verified live across 2 real Chrome tabs (Desktop `1280×800` & Mobile `375×812`, 0 errors, 0 warnings). |
+| 2026-12-24 | Completed **Stage 4E Option A Takeover Polish**: renamed takeover button to **`Move Test to This Tab`** when the other tab is on `/#/test` (also synced with the `otherTabClosed` hint), routed Home takeover straight to `/#/test` so `Time's Up!` opens over the test instead of Homepage, locked Home's `showResumeDialog` (no `X`, Escape/outside-click blocked) with **`Save for Later`** in `Time Limit Reached`, and guarded `startQuestionTimer()` in `TestView.vue` `onMounted`. Verified via `type-check`, `lint`, `build`, and live 2-tab Chrome QA (Desktop + Mobile, 0 errors, 0 warnings). |

@@ -1108,12 +1108,18 @@ const copyPrompt = async () => {
       </Card>
     </div>
 
-    <!-- Resume / Recovery Session Dialog -->
+    <!-- Resume / Recovery Session Dialog (explicit choice required so active/Time-Up sessions are never silently overwritten) -->
     <Dialog
       :open="showResumeDialog"
-      @update:open="(val: boolean) => { if (!val) showResumeDialog = false }"
+      @update:open="() => {}"
     >
-      <DialogContent class="sm:max-w-md max-w-[calc(100vw-2rem)] rounded-lg">
+      <DialogContent
+        hide-close-button
+        class="sm:max-w-md max-w-[calc(100vw-2rem)] rounded-lg"
+        @escape-key-down.prevent
+        @pointer-down-outside.prevent
+        @interact-outside.prevent
+      >
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <AlertTriangle
@@ -1246,6 +1252,15 @@ const copyPrompt = async () => {
             >
               <Timer class="h-4 w-4 shrink-0" />
               Continue in Overtime
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full h-auto min-h-[40px] py-2 whitespace-normal gap-1.5"
+              @click="saveSessionForLater"
+            >
+              <Bookmark class="h-4 w-4 shrink-0" />
+              Save for Later
             </Button>
             <Button
               type="button"

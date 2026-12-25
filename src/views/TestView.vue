@@ -138,7 +138,9 @@ onMounted(() => {
     store.isInstructionsOpen = true
   } else {
     startTimer()
-    startQuestionTimer()
+    if (!store.isTimeUpDialogOpen && !store.isCompleted) {
+      startQuestionTimer()
+    }
   }
 })
 

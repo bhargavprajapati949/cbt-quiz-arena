@@ -27,8 +27,14 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   const store = useTestSessionStore()
-  if (to.name !== 'home' && !store.isActive) {
-    return { name: 'home' }
+  if (to.name === 'result') {
+    if (!store.isActive) return { name: 'home' }
+    // Never reveal answers on /result while a test is still in progress.
+    if (!store.isCompleted) return { name: 'test' }
+  }
+  if (to.name === 'test') {
+    if (!store.isActive) return { name: 'home' }
+    if (store.isCompleted) return { name: 'result' }
   }
   return true
 })

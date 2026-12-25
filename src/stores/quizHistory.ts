@@ -474,6 +474,12 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     return entries.value.find((e) => e.id === id)
   }
 
+  const rehydrateFromStorage = (): void => {
+    entries.value = readStoredEntries()
+    drafts.value = readStoredDrafts()
+    lastSaveError.value = null
+  }
+
   return {
     entries,
     drafts,
@@ -492,5 +498,6 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     clearNonFavorites,
     clearAll,
     getEntryById,
+    rehydrateFromStorage,
   }
 })
