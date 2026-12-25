@@ -1,9 +1,13 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import StandaloneApp from './StandaloneApp.vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import { activeMessages, currentLocale, disableLocalePersistence, isSupportedLocale, setLocale, tf } from '@/i18n'
 import type { ExportedResultPayload } from '@/types'
 import '@/style.css'
+
+// Standalone offline HTML files must never overwrite live app localStorage preferences.
+disableLocalePersistence()
 
 // Capture the pristine pre-mount HTML before Pinia/Vue mutates the DOM, so
 // standalone re-export produces a clean offline file with updated manual grades.
@@ -48,9 +52,13 @@ if (initialPayload) {
   if (typeof initialPayload.isDarkMode === 'boolean') {
     store.isDarkMode = initialPayload.isDarkMode
   }
-  if (store.config.title) {
-    document.title = `${store.config.title} — Saved Results`
+  setLocale(isSupportedLocale(initialPayload.locale) ? initialPayload.locale : 'en', { persist: false })
+  const syncStandaloneTitle = () => {
+    document.title = store.config.title
+      ? tf(activeMessages.value.titles.savedResults, { title: store.config.title })
+      : activeMessages.value.titles.savedResultsDefault
   }
+  watch(currentLocale, syncStandaloneTitle, { immediate: true })
 }
 
 app.mount('#app')

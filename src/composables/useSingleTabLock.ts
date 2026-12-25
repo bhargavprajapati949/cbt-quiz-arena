@@ -3,6 +3,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useQuizHistoryStore } from '@/stores/quizHistory'
 import { useCbtEngine } from '@/composables/useCbtEngine'
+import { rehydrateLocaleFromStorage } from '@/i18n'
 
 export const TAB_LOCK_STORAGE_KEY = 'activeTabLock'
 const TAB_LOCK_CHANNEL = 'cbt-quiz-arena-tab-lock'
@@ -342,6 +343,7 @@ export function useSingleTabLock() {
     await waitForFlushAck(info)
     writeLock(info)
 
+    rehydrateLocaleFromStorage()
     sessionStore.rehydrateFromStorage()
     await historyStore.rehydrateFromStorage()
 

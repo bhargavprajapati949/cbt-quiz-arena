@@ -1,5 +1,6 @@
 import type { QuizConfig, RawQuestion } from '@/types'
 import { DEFAULT_MARKS_PER_QUESTION, MAX_MARKS_PER_QUESTION } from '@/lib/resultAnalytics'
+import { activeMessages, tf } from '@/i18n'
 
 export type JsonParseResult =
   | { ok: true; data: unknown }
@@ -18,14 +19,13 @@ export function parseJsonSyntax(raw: string): JsonParseResult {
   try {
     return { ok: true, data: JSON.parse(raw) }
   } catch (err) {
+    const errs = activeMessages.value.errors
     const detail = err instanceof Error ? err.message : 'Unexpected syntax error'
     const hasCodeFence = trimmed.startsWith('```') || trimmed.endsWith('```')
-    const hint = hasCodeFence
-      ? ' Remove any markdown code fences (like ```json or ```) or extra text around the JSON.'
-      : ''
+    const hint = hasCodeFence ? errs.invalidJsonFenceHint : ''
     return {
       ok: false,
-      error: `Invalid JSON syntax: ${detail}.${hint}`,
+      error: `${tf(errs.invalidJson, { detail })}${hint}`,
     }
   }
 }
@@ -35,10 +35,12 @@ export function parseJsonSyntax(raw: string): JsonParseResult {
  * including per-question checks for duplicate IDs, options shape, and valid answer keys.
  */
 export function validateQuizSchema(data: unknown): QuizValidationResult {
+  const errs = activeMessages.value.errors
+
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return {
       ok: false,
-      error: 'Invalid quiz format: Root JSON value must be an object with a "questions" array.',
+      error: errs.rootNotObject,
     }
   }
 
@@ -46,14 +48,14 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
   if (!('questions' in record) || !Array.isArray(record.questions)) {
     return {
       ok: false,
-      error: 'Invalid quiz format: "questions" array is missing.',
+      error: errs.missingQuestions,
     }
   }
 
   if (record.questions.length === 0) {
     return {
       ok: false,
-      error: 'The quiz contains no questions. Please provide at least one question.',
+      error: errs.emptyQuestions,
     }
   }
 
@@ -61,11 +63,11 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
   const normalizedQuestions: RawQuestion[] = []
 
   for (let i = 0; i < record.questions.length; i++) {
-    const label = `Question #${i + 1}`
+    const label = tf(errs.questionLabel, { num: i + 1 })
     const item = record.questions[i]
 
     if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-      return { ok: false, error: `${label}: must be a JSON object.` }
+      return { ok: false, error: tf(errs.qNotObject, { label }) }
     }
 
     const q = item as Record<string, unknown>
@@ -73,23 +75,23 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
       (typeof q.id !== 'string' && typeof q.id !== 'number') ||
       (typeof q.id === 'string' && q.id.trim() === '')
     ) {
-      return { ok: false, error: `${label}: missing a valid "id" (number or non-empty string).` }
+      return { ok: false, error: tf(errs.qInvalidId, { label }) }
     }
 
     const idKey = String(q.id)
     if (seenIds.has(idKey)) {
-      return { ok: false, error: `${label}: duplicate id "${idKey}". Every question must have a unique id.` }
+      return { ok: false, error: tf(errs.qDuplicateId, { label, id: idKey }) }
     }
     seenIds.add(idKey)
 
     if (typeof q.question !== 'string' || q.question.trim() === '') {
-      return { ok: false, error: `${label}: "question" text must be a non-empty string.` }
+      return { ok: false, error: tf(errs.qInvalidQuestion, { label }) }
     }
 
     if (typeof q.options !== 'object' || q.options === null || Array.isArray(q.options)) {
       return {
         ok: false,
-        error: `${label}: "options" must be an object (e.g. { "A": "..." }) or {} for subjective questions.`,
+        error: tf(errs.qInvalidOptions, { label }),
       }
     }
 
@@ -98,7 +100,7 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
       if (typeof optVal !== 'string') {
         return {
           ok: false,
-          error: `${label}: option "${optKey}" value must be a string.`,
+          error: tf(errs.qInvalidOptionVal, { label, key: optKey }),
         }
       }
       optionsRecord[optKey] = optVal
@@ -107,14 +109,14 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
     const optionKeys = Object.keys(optionsRecord)
     const rawAnswer = q.answer === undefined || q.answer === null ? '' : q.answer
     if (typeof rawAnswer !== 'string') {
-      return { ok: false, error: `${label}: "answer" must be a string.` }
+      return { ok: false, error: tf(errs.qInvalidAnswerType, { label }) }
     }
 
     if (optionKeys.length > 0) {
       if (!optionKeys.includes(rawAnswer)) {
         return {
           ok: false,
-          error: `${label}: answer "${rawAnswer}" does not match available options (${optionKeys.join(', ')}).`,
+          error: tf(errs.qAnswerMismatch, { label, answer: rawAnswer, options: optionKeys.join(', ') }),
         }
       }
     }
@@ -155,7 +157,7 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
     ) {
       return {
         ok: false,
-        error: `Invalid "marksPerQuestion": must be a positive number greater than 0 (max ${MAX_MARKS_PER_QUESTION}).`,
+        error: tf(errs.qInvalidMarks, { max: MAX_MARKS_PER_QUESTION }),
       }
     }
     normalizedMarksPerQuestion = record.marksPerQuestion
@@ -173,7 +175,7 @@ export function validateQuizSchema(data: unknown): QuizValidationResult {
     ) {
       return {
         ok: false,
-        error: `Invalid "negativeMarks": must be a positive number greater than 0 and at most marksPerQuestion (${effectiveMarksPerQuestion}). Use a positive value like 0.25 for -0.25, or omit it for no negative marking.`,
+        error: tf(errs.qInvalidNegMarks, { max: effectiveMarksPerQuestion }),
       }
     }
     normalizedNegativeMarks = record.negativeMarks

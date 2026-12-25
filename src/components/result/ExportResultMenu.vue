@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import {
   Check,
@@ -30,6 +31,8 @@ const emit = defineEmits<{
   copyForAi: []
 }>()
 
+const { m } = useI18n()
+
 const isOpen = ref<boolean>(false)
 const showAiInfo = ref<boolean>(false)
 const menuRef = ref<HTMLElement | null>(null)
@@ -50,8 +53,7 @@ const handleInfoClick = () => {
   showAiInfo.value = !showAiInfo.value
 }
 
-const aiInfoText =
-  'This text output (.md) is structured so you can share it with an AI (ChatGPT, Gemini, Claude) to analyze mistakes and generate your next test.'
+const aiInfoText = () => m.value.result.exportMenu.aiInfo
 
 const toggleMenu = () => {
   isOpen.value = !isOpen.value
@@ -119,7 +121,7 @@ onUnmounted(() => {
       class="h-9 sm:h-10 gap-1.5"
       aria-haspopup="menu"
       :aria-expanded="isOpen"
-      :aria-label="aiCopied ? 'Copied result summary for AI' : 'Export result options'"
+      :aria-label="aiCopied ? m.result.exportMenu.ariaCopied : m.result.exportMenu.ariaDefault"
       @click="toggleMenu"
     >
       <Check
@@ -131,7 +133,7 @@ onUnmounted(() => {
         class="h-4 w-4"
       />
       <span class="hidden sm:inline">
-        {{ aiCopied ? 'Copied for AI!' : 'Export Result' }}
+        {{ aiCopied ? m.result.exportMenu.copiedLabel : m.result.exportMenu.buttonLabel }}
       </span>
       <ChevronDown
         class="h-3.5 w-3.5 opacity-70 transition-transform"
@@ -143,12 +145,12 @@ onUnmounted(() => {
     <div
       v-if="isOpen"
       role="menu"
-      aria-label="Export result options"
+      :aria-label="m.result.exportMenu.ariaDefault"
       class="fixed left-3 right-3 top-[3.75rem] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 rounded-lg border bg-popover text-popover-foreground shadow-lg p-1.5 z-50"
     >
       <!-- Group 1: Document / Interactive Exports -->
       <div class="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-        Save Report
+        {{ m.result.exportMenu.groupSave }}
       </div>
 
       <button
@@ -160,10 +162,10 @@ onUnmounted(() => {
         <Printer class="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <div class="font-medium leading-tight">
-            Download PDF
+            {{ m.result.exportMenu.pdfTitle }}
           </div>
           <div class="text-xs text-muted-foreground mt-0.5">
-            Print-ready document
+            {{ m.result.exportMenu.pdfDesc }}
           </div>
         </div>
       </button>
@@ -180,14 +182,14 @@ onUnmounted(() => {
           <div class="font-medium leading-tight">
             {{
               isExportingHtml
-                ? 'Exporting HTML...'
+                ? m.result.exportMenu.htmlExporting
                 : standalone
-                  ? 'Save Updated HTML'
-                  : 'Download HTML'
+                  ? m.result.exportMenu.htmlSaveUpdated
+                  : m.result.exportMenu.htmlDownload
             }}
           </div>
           <div class="text-xs text-muted-foreground mt-0.5">
-            {{ standalone ? 'Save updated grades offline' : 'Interactive offline review file' }}
+            {{ standalone ? m.result.exportMenu.htmlDescStandalone : m.result.exportMenu.htmlDescLive }}
           </div>
         </div>
       </button>
@@ -196,7 +198,7 @@ onUnmounted(() => {
 
       <!-- Group 2: Text & AI Feedback Loop -->
       <div class="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-        Text &amp; AI Feedback
+        {{ m.result.exportMenu.groupAi }}
       </div>
 
       <div class="rounded-md transition-colors hover:bg-accent">
@@ -210,10 +212,10 @@ onUnmounted(() => {
             <FileText class="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
             <div class="min-w-0 flex-1">
               <div class="font-medium leading-tight">
-                Download text summary
+                {{ m.result.exportMenu.mdTitle }}
               </div>
               <div class="text-xs text-muted-foreground mt-0.5">
-                Structured Markdown (.md)
+                {{ m.result.exportMenu.mdDesc }}
               </div>
             </div>
           </button>
@@ -222,7 +224,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="mr-1.5 inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            :aria-label="aiInfoText"
+            :aria-label="aiInfoText()"
             :aria-expanded="showAiInfo"
             @mouseenter="handleInfoMouseEnter"
             @mouseleave="showAiInfo = false"
@@ -239,7 +241,7 @@ onUnmounted(() => {
           role="tooltip"
           class="mx-2.5 mb-2 rounded-md border bg-background px-2.5 py-2 text-xs text-muted-foreground leading-relaxed"
         >
-          {{ aiInfoText }}
+          {{ aiInfoText() }}
         </p>
       </div>
 
@@ -252,11 +254,11 @@ onUnmounted(() => {
         <Sparkles class="h-4 w-4 mt-0.5 shrink-0 text-amber-500" />
         <div class="min-w-0 flex-1">
           <div class="font-medium leading-tight flex items-center gap-1.5">
-            <span>Copy for AI</span>
+            <span>{{ m.result.exportMenu.copyAiTitle }}</span>
             <Copy class="h-3 w-3 text-muted-foreground" />
           </div>
           <div class="text-xs text-muted-foreground mt-0.5">
-            Copy Markdown summary to clipboard
+            {{ m.result.exportMenu.copyAiDesc }}
           </div>
         </div>
       </button>

@@ -1,5 +1,6 @@
 import type { ExportedResultPayload } from '@/types'
 import { buildResultFileBaseName } from '@/lib/resultFilename'
+import { activeMessages, getLocaleMeta, tf } from '@/i18n'
 
 const DATA_SCRIPT_PATTERN = /(<script\s+id=["']quiz-result-data["'][^>]*>)[\s\S]*?(<\/script>)/i
 const HTML_TAG_PATTERN = /<html([^>]*)>/i
@@ -34,6 +35,22 @@ const syncDarkClassOnHtmlTag = (html: string, isDarkMode: boolean): string => {
       return `<html${updatedAttrs}>`
     }
     return isDarkMode ? `<html${attrs} class="dark">` : `<html${attrs}>`
+  })
+}
+
+const syncHtmlLangAndDir = (html: string, localeCode: ExportedResultPayload['locale']): string => {
+  const meta = getLocaleMeta(localeCode ?? 'en')
+  return html.replace(HTML_TAG_PATTERN, (_match, attrs: string) => {
+    let updated = attrs
+    if (/\blang=(["'])([^"']*)\1/i.test(updated)) {
+      updated = updated.replace(/\blang=(["'])([^"']*)\1/i, (_m, q: string) => `lang=${q}${meta.code}${q}`)
+    } else {
+      updated = `${updated} lang="${meta.code}"`
+    }
+    if (/\bdir=(["'])([^"']*)\1/i.test(updated)) {
+      updated = updated.replace(/\bdir=(["'])([^"']*)\1/i, (_m, q: string) => `dir=${q}${meta.dir}${q}`)
+    }
+    return `<html${updated}>`
   })
 }
 
@@ -79,14 +96,14 @@ export function injectPayloadIntoTemplate(
   )
 
   const pageTitle = payload.config.title
-    ? `${payload.config.title} — Saved Results`
-    : 'CBT Quiz Arena — Saved Results'
+    ? tf(activeMessages.value.titles.savedResults, { title: payload.config.title })
+    : activeMessages.value.titles.savedResultsDefault
   outputHtml = outputHtml.replace(
     TITLE_TAG_PATTERN,
     () => `<title>${escapeHtmlText(pageTitle)}</title>`
   )
 
-  return syncDarkClassOnHtmlTag(outputHtml, fullPayload.isDarkMode)
+  return syncHtmlLangAndDir(syncDarkClassOnHtmlTag(outputHtml, fullPayload.isDarkMode), fullPayload.locale)
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   MAX_MARKS_PER_QUESTION,
   formatMark,
 } from '@/lib/resultAnalytics'
+import { useI18n } from '@/i18n'
 import type { QuizConfig } from '@/types'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -65,28 +66,15 @@ const AI_QUICK_LINKS = [
   { label: 'Claude', href: 'https://claude.ai' },
 ]
 
-const FAQ_ITEMS = [
-  {
-    q: 'Do I need an account or server to use CBT Quiz Arena?',
-    a: 'No. Everything runs 100% locally in your browser with zero sign-up. Your quiz data, answers, and scores never leave your device.',
-  },
-  {
-    q: 'How do I create a quiz with ChatGPT, Gemini, or Claude?',
-    a: 'Ask the AI for any topic, language, question count, or difficulty, then append our universal format prompt below your message. Paste the returned JSON into the "Paste JSON" tab.',
-  },
-  {
-    q: 'Can I include math equations, different languages, or diagrams?',
-    a: 'Yes. Questions and options support any language (English, Gujarati, Hindi, and more), Markdown, math equations ($...$ and $$...$$), and inline diagrams for Venn diagrams, geometry, and visual reasoning.',
-  },
-  {
-    q: 'How do I share a quiz with friends or students?',
-    a: 'The easiest way is to send them the .json file or copy-paste the quiz text — they can just use "Upload File" or "Paste JSON" to start right away. If you prefer a direct clickable link, upload the JSON to a simple hosting site like JSONBin or npoint (or GitHub) and paste that URL in the "From Link" tab to get a shareable test link.',
-  },
-  {
-    q: 'Can I use this offline or review results later?',
-    a: 'Yes. You can install CBT Quiz Arena on your phone or computer straight from your browser to practice offline, and export results as an interactive offline HTML file, a print-ready PDF, or a text summary for AI feedback.',
-  },
-]
+const { m, tf, pluralUnit, formatTime } = useI18n()
+
+const FAQ_ITEMS = computed(() => [
+  { q: m.value.home.faq.q1, a: m.value.home.faq.a1 },
+  { q: m.value.home.faq.q2, a: m.value.home.faq.a2 },
+  { q: m.value.home.faq.q3, a: m.value.home.faq.a3 },
+  { q: m.value.home.faq.q4, a: m.value.home.faq.a4 },
+  { q: m.value.home.faq.q5, a: m.value.home.faq.a5 },
+])
 
 const router = useRouter()
 const route = useRoute()
@@ -126,10 +114,10 @@ const marksPerQuestionError = computed<string>(() => {
     Number.isNaN(parsedMarksPerQuestion.value) ||
     parsedMarksPerQuestion.value <= 0
   ) {
-    return 'Enter a number greater than 0.'
+    return m.value.home.config.marksErrorZero
   }
   if (parsedMarksPerQuestion.value > MAX_MARKS_PER_QUESTION) {
-    return `Maximum is ${MAX_MARKS_PER_QUESTION} marks per question.`
+    return tf(m.value.home.config.marksErrorMax, { max: MAX_MARKS_PER_QUESTION })
   }
   return ''
 })
@@ -147,10 +135,10 @@ const negativeMarksError = computed<string>(() => {
     Number.isNaN(parsedNegativeMarks.value) ||
     parsedNegativeMarks.value <= 0
   ) {
-    return 'Enter a positive number greater than 0 (e.g. 0.25 for -0.25).'
+    return m.value.home.config.negativeErrorZero
   }
   if (!marksPerQuestionError.value && parsedNegativeMarks.value > parsedMarksPerQuestion.value) {
-    return `Cannot exceed marks per question (${formatMark(parsedMarksPerQuestion.value)}).`
+    return tf(m.value.home.config.negativeErrorMax, { max: formatMark(parsedMarksPerQuestion.value) })
   }
   return ''
 })
@@ -187,39 +175,34 @@ type SettingInfoKey =
 
 type AdvancedSettingKey = Exclude<SettingInfoKey, 'strictExamClock'>
 
-const STRICT_CLOCK_INFO = {
-  label: 'Strict exam clock',
-  shortHint: 'Off: pauses if closed and offers overtime at 00:00. On: keeps running & auto-submits.',
-  description:
-    'When off (default — Flexible Practice), closing the tab or choosing Resume Later pauses your timer, and at 00:00:00 you can choose to Submit Test or Continue in Overtime. When on (Real Exam Mode), the countdown keeps running even while closed and auto-submits at 00:00:00 with no overtime allowed.',
-}
+const STRICT_CLOCK_INFO = computed(() => ({
+  label: m.value.home.config.strictClockLabel,
+  shortHint: m.value.home.config.strictClockShortHint,
+  description: m.value.home.config.strictClockDesc,
+}))
 
-const ADVANCED_SETTING_INFO: Record<AdvancedSettingKey, { label: string; defaultHint: string; description: string }> = {
+const ADVANCED_SETTING_INFO = computed<Record<AdvancedSettingKey, { label: string; defaultHint: string; description: string }>>(() => ({
   allowOtherOption: {
-    label: 'Allow custom "Other" answer on MCQs',
-    defaultHint: 'Default: Enabled',
-    description:
-      'Adds an "Other (Write Answer)" choice to multiple-choice questions so you can type your own answer and grade it manually on the result page.',
+    label: m.value.home.config.advAllowOtherLabel,
+    defaultHint: m.value.home.config.advAllowOtherHint,
+    description: m.value.home.config.advAllowOtherDesc,
   },
   enableKeyboardShortcuts: {
-    label: 'Enable keyboard shortcuts',
-    defaultHint: 'Default: Off (matches real CBT)',
-    description:
-      'Lets you use A–D / 1–4 to pick options, Enter for Save & Next, Left Arrow for Previous, M for Mark & Next, C to clear, and ? for Instructions. Kept off by default so exam practice matches real CBT portals.',
+    label: m.value.home.config.advShortcutsLabel,
+    defaultHint: m.value.home.config.advShortcutsHint,
+    description: m.value.home.config.advShortcutsDesc,
   },
   shuffleQuestions: {
-    label: 'Shuffle question order',
-    defaultHint: 'Default: Off',
-    description:
-      'Randomizes question order each time you start the test so retakes feel fresh and you do not memorize question positions.',
+    label: m.value.home.config.advShuffleQLabel,
+    defaultHint: m.value.home.config.advShuffleQHint,
+    description: m.value.home.config.advShuffleQDesc,
   },
   shuffleOptions: {
-    label: 'Shuffle MCQ options',
-    defaultHint: 'Default: Off',
-    description:
-      'Randomizes A/B/C/D options inside each multiple-choice question while automatically keeping the correct answer key matched.',
+    label: m.value.home.config.advShuffleOptLabel,
+    defaultHint: m.value.home.config.advShuffleOptHint,
+    description: m.value.home.config.advShuffleOptDesc,
   },
-}
+}))
 
 const advancedSettingModel = (key: AdvancedSettingKey) => {
   switch (key) {
@@ -374,10 +357,7 @@ const resumeOvertimeFormatted = computed(() => `+${formatClockSec(store.overtime
 
 const resumeDeadlineLabel = computed<string>(() => {
   if (!store.endsAt) return ''
-  return new Date(store.endsAt).toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return formatTime(store.endsAt)
 })
 
 const scrollToConfig = async () => {
@@ -403,7 +383,11 @@ onMounted(async () => {
 const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
   quizData.value = payload.config
   activeSourceMethod.value = payload.methodId
-  sourceLabel.value = payload.sourceLabel
+  if (payload.methodId === 'json') {
+    sourceLabel.value = ''
+  } else {
+    sourceLabel.value = payload.sourceLabel
+  }
   loadedRemoteUrl.value = payload.sourceUrl ?? ''
   demoFetchError.value = ''
 
@@ -429,7 +413,7 @@ const handleLoadDemoQuiz = async () => {
   if (config) {
     quizData.value = config
     activeSourceMethod.value = null
-    sourceLabel.value = 'Demo Quiz'
+    sourceLabel.value = ''
     loadedRemoteUrl.value = ''
     remoteFetchError.value = ''
     testName.value = config.title ?? 'Demo Quiz'
@@ -464,7 +448,7 @@ const handleDownloadDemoQuiz = async () => {
       URL.revokeObjectURL(url)
     }
   } catch {
-    demoFetchError.value = 'Failed to download demo quiz JSON. Please check your internet connection and try again.'
+    demoFetchError.value = m.value.home.demoDownloadError
   } finally {
     isDemoDownloading.value = false
   }
@@ -663,7 +647,7 @@ const saveSessionForLater = async () => {
       endsAt: isStrictSession.value ? store.endsAt : undefined,
     })
     if (!saved.saved) {
-      resumeSaveError.value = saved.error || 'Could not save this test for later.'
+      resumeSaveError.value = saved.error || m.value.home.recovery.saveDraftFailed
       return
     }
     discardTest()
@@ -687,7 +671,7 @@ const copyPrompt = async () => {
     promptCopied.value = true
     setTimeout(() => { promptCopied.value = false }, 2000)
   } catch {
-    promptCopyError.value = 'Clipboard unavailable. Please select and copy the prompt manually.'
+    promptCopyError.value = m.value.home.aiPrompt.copyError
   }
 }
 </script>
@@ -700,17 +684,17 @@ const copyPrompt = async () => {
       <div class="text-center mb-8">
         <div class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 mb-3">
           <Sparkles class="h-3.5 w-3.5" />
-          Free • 100% Private • Offline-Ready
+          {{ m.home.badge }}
         </div>
         <h1 class="text-3xl sm:text-4xl font-bold text-foreground tracking-tight">
-          Practice Like a Real CBT Exam
+          {{ m.home.heroTitle }}
         </h1>
         <p class="mt-2.5 text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-          Turn any AI-generated quiz into a timed Computer Based Test — any subject, any language, with math equations, visual diagrams, and AI feedback exports. No login required.
+          {{ m.home.heroSubtitle }}
         </p>
         <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
           <span class="text-xs sm:text-sm text-muted-foreground">
-            Just exploring?
+            {{ m.home.justExploring }}
           </span>
           <Button
             type="button"
@@ -728,7 +712,7 @@ const copyPrompt = async () => {
               v-else
               class="h-3.5 w-3.5 text-amber-500"
             />
-            {{ isDemoLoading ? 'Loading Demo Quiz...' : 'Load Demo Quiz' }}
+            {{ isDemoLoading ? m.home.loadingDemoQuiz : m.home.loadDemoQuiz }}
           </Button>
           <Button
             type="button"
@@ -746,7 +730,7 @@ const copyPrompt = async () => {
               v-else
               class="h-3.5 w-3.5"
             />
-            {{ isDemoDownloading ? 'Downloading...' : 'Download Demo JSON' }}
+            {{ isDemoDownloading ? m.home.downloading : m.home.downloadDemoJson }}
           </Button>
         </div>
         <p
@@ -760,7 +744,7 @@ const copyPrompt = async () => {
 
       <!-- 3-Step How It Works Strip -->
       <section
-        aria-label="How it works"
+        :aria-label="m.home.howItWorksAria"
         class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6"
       >
         <div class="flex items-start gap-2.5 rounded-lg border bg-card p-3.5">
@@ -769,10 +753,10 @@ const copyPrompt = async () => {
           </div>
           <div class="min-w-0">
             <p class="text-xs font-semibold text-foreground">
-              1. Generate with AI
+              {{ m.home.step1Title }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5 leading-snug">
-              Ask any AI for a quiz and append our format prompt below.
+              {{ m.home.step1Desc }}
             </p>
           </div>
         </div>
@@ -782,10 +766,10 @@ const copyPrompt = async () => {
           </div>
           <div class="min-w-0">
             <p class="text-xs font-semibold text-foreground">
-              2. Import &amp; Practice
+              {{ m.home.step2Title }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5 leading-snug">
-              Upload a file, open a link, or paste JSON straight into the simulator.
+              {{ m.home.step2Desc }}
             </p>
           </div>
         </div>
@@ -795,10 +779,10 @@ const copyPrompt = async () => {
           </div>
           <div class="min-w-0">
             <p class="text-xs font-semibold text-foreground">
-              3. Review &amp; Improve
+              {{ m.home.step3Title }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5 leading-snug">
-              Save HTML/PDF or export a Markdown summary back to AI.
+              {{ m.home.step3Desc }}
             </p>
           </div>
         </div>
@@ -812,17 +796,17 @@ const copyPrompt = async () => {
             class="flex items-center gap-2 text-xl"
           >
             <FileInput class="h-5 w-5" />
-            Import Quiz
+            {{ m.home.importQuizTitle }}
           </CardTitle>
           <CardDescription>
-            {{ activeMethod.description }}
+            {{ m.home.methods[activeMethod.descKey] }}
           </CardDescription>
 
           <!-- Method Selector (single row on mobile too) -->
           <div
             class="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 mt-3"
             role="tablist"
-            aria-label="Quiz input methods"
+            :aria-label="m.home.importTabsAria"
           >
             <button
               v-for="method in QUIZ_INPUT_METHODS"
@@ -842,7 +826,7 @@ const copyPrompt = async () => {
                 :is="method.icon"
                 class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0"
               />
-              <span class="truncate">{{ method.label }}</span>
+              <span class="truncate">{{ m.home.methods[method.labelKey] }}</span>
             </button>
           </div>
         </CardHeader>
@@ -873,13 +857,17 @@ const copyPrompt = async () => {
           >
             <div class="min-w-0">
               <p class="text-sm text-green-800 dark:text-green-300 font-medium">
-                ✓ Loaded "{{ sourceLabel }}" — {{ quizData.questions.length }} questions
+                ✓ {{ tf(m.home.loadedBanner, {
+                  label: sourceLabel || (activeSourceMethod === 'json' ? m.home.sourcePastedJson : activeSourceMethod === 'link' ? m.home.sourceRemoteQuiz : m.home.sourceDemoQuiz),
+                  count: quizData.questions.length,
+                  unit: pluralUnit(quizData.questions.length, m.common.questionOne, m.common.questionMany),
+                }) }}
               </p>
               <p
                 v-if="loadedRemoteUrl"
                 class="text-xs text-green-700/80 dark:text-green-400/80 break-all mt-0.5"
               >
-                Source: {{ loadedRemoteUrl }}
+                {{ tf(m.home.sourcePrefix, { url: loadedRemoteUrl }) }}
               </p>
             </div>
             <Button
@@ -887,7 +875,7 @@ const copyPrompt = async () => {
               variant="ghost"
               size="icon"
               class="h-6 w-6 shrink-0 rounded-full text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-900/50"
-              aria-label="Clear loaded quiz"
+              :aria-label="m.home.clearLoadedQuiz"
               @click="clearLoadedQuiz"
             >
               <X class="h-3.5 w-3.5" />
@@ -908,10 +896,10 @@ const copyPrompt = async () => {
               as="h2"
               class="text-xl"
             >
-              Test Configuration
+              {{ m.home.config.title }}
             </CardTitle>
             <CardDescription v-if="!quizData">
-              Load a quiz above (or click <strong>Load Demo Quiz</strong>) to unlock settings and start your test.
+              {{ m.home.config.lockedHint }}
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -923,13 +911,13 @@ const copyPrompt = async () => {
                 <Label
                   for="test-name"
                   class="mb-2 block"
-                >Test Name (optional)</Label>
+                >{{ m.home.config.testNameLabel }}</Label>
                 <Input
                   id="test-name"
                   v-model="testName"
                   type="text"
                   maxlength="100"
-                  placeholder="e.g. Mathematics Mock Test"
+                  :placeholder="m.home.config.testNamePlaceholder"
                 />
               </div>
 
@@ -938,7 +926,7 @@ const copyPrompt = async () => {
                   <Label
                     for="duration"
                     class="mb-2 block"
-                  >Duration (minutes)</Label>
+                  >{{ m.home.config.durationLabel }}</Label>
                   <Input
                     id="duration"
                     v-model.number="duration"
@@ -952,7 +940,7 @@ const copyPrompt = async () => {
                   <Label
                     for="marks-per-question"
                     class="mb-2 block"
-                  >Marks per Question</Label>
+                  >{{ m.home.config.marksPerQuestionLabel }}</Label>
                   <Input
                     id="marks-per-question"
                     v-model.number="marksPerQuestion"
@@ -985,9 +973,9 @@ const copyPrompt = async () => {
                       class="h-4 w-4 mt-0.5 shrink-0 rounded border-gray-300 dark:border-slate-600 text-primary focus:ring-primary"
                     >
                     <span class="text-sm font-medium leading-snug">
-                      Enable Negative Marking
+                      {{ m.home.config.enableNegativeLabel }}
                       <span class="block text-xs font-normal text-muted-foreground mt-0.5">
-                        Deduct marks for each incorrect MCQ answer.
+                        {{ m.home.config.enableNegativeHint }}
                       </span>
                     </span>
                   </label>
@@ -996,7 +984,7 @@ const copyPrompt = async () => {
                       for="negative-marks"
                       class="mb-1.5 block text-xs text-muted-foreground transition-opacity"
                       :class="!enableNegativeMarking ? 'opacity-60' : ''"
-                    >Negative Marks (deducted)</Label>
+                    >{{ m.home.config.negativeMarksLabel }}</Label>
                     <Input
                       id="negative-marks"
                       v-model.number="negativeMarks"
@@ -1080,12 +1068,12 @@ const copyPrompt = async () => {
               >
                 <span class="flex items-center gap-2">
                   <SlidersHorizontal class="h-4 w-4 text-muted-foreground" />
-                  <span>Advanced Settings</span>
+                  <span>{{ m.home.config.advancedTitle }}</span>
                   <span
                     v-if="customizedAdvancedCount > 0"
                     class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                   >
-                    {{ customizedAdvancedCount }} customized
+                    {{ tf(m.home.config.customizedBadge, { count: customizedAdvancedCount }) }}
                   </span>
                 </span>
                 <ChevronDown
@@ -1155,7 +1143,7 @@ const copyPrompt = async () => {
               @click="startTest"
             >
               <Play class="h-4 w-4" />
-              Start Test
+              {{ m.home.config.startTest }}
             </Button>
           </CardContent>
         </Card>
@@ -1171,22 +1159,22 @@ const copyPrompt = async () => {
             as="h2"
             class="text-xl"
           >
-            AI Output Format Prompt
+            {{ m.home.aiPrompt.title }}
           </CardTitle>
           <CardDescription>
-            Ask any AI for a quiz on <strong>any topic, language, count, or difficulty</strong>, then append this format prompt so the output works directly here.
+            {{ m.home.aiPrompt.description }}
           </CardDescription>
           <ol class="mt-2 space-y-1 text-xs text-muted-foreground list-decimal list-inside">
-            <li>Ask your AI (e.g., <em>"Create 20 medium Gujarat History MCQs in Gujarati"</em>).</li>
-            <li>Paste the copied format prompt below your message and send.</li>
-            <li>Copy the AI's raw JSON response into the <strong>Paste JSON</strong> tab above.</li>
+            <li>{{ m.home.aiPrompt.step1 }}</li>
+            <li>{{ m.home.aiPrompt.step2 }}</li>
+            <li>{{ m.home.aiPrompt.step3 }}</li>
           </ol>
         </CardHeader>
         <CardContent class="space-y-3">
           <div class="rounded-lg border bg-muted/60 overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b bg-muted/80">
               <span class="text-xs font-medium text-muted-foreground">
-                Universal Format Template
+                {{ m.home.aiPrompt.templateHeader }}
               </span>
               <Button
                 type="button"
@@ -1203,14 +1191,14 @@ const copyPrompt = async () => {
                   v-else
                   class="h-3.5 w-3.5"
                 />
-                {{ promptCopied ? 'Copied!' : 'Copy Prompt' }}
+                {{ promptCopied ? m.common.copied : m.home.aiPrompt.copyPrompt }}
               </Button>
             </div>
             <pre class="text-xs p-4 max-h-[480px] overflow-auto whitespace-pre-wrap leading-relaxed">{{ aiPrompt }}</pre>
           </div>
 
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>Open in:</span>
+            <span>{{ m.home.aiPrompt.openIn }}</span>
             <a
               v-for="ai in AI_QUICK_LINKS"
               :key="ai.label"
@@ -1240,7 +1228,7 @@ const copyPrompt = async () => {
             as="h2"
             class="text-xl"
           >
-            Frequently Asked Questions
+            {{ m.home.faqTitle }}
           </CardTitle>
         </CardHeader>
         <CardContent class="divide-y">
@@ -1280,24 +1268,28 @@ const copyPrompt = async () => {
               :class="isResumeExpired ? 'text-red-500' : (isResumeTimeUpUndecided || isResumeOvertime) ? 'text-orange-500' : 'text-amber-500'"
             />
             <template v-if="isResumeExpired">
-              Test Time Expired
+              {{ m.home.recovery.expiredTitle }}
             </template>
             <template v-else-if="isResumeTimeUpUndecided">
-              Time Limit Reached
+              {{ m.home.recovery.timeUpTitle }}
             </template>
             <template v-else>
-              In-Progress Session Detected
+              {{ m.home.recovery.inProgressTitle }}
             </template>
           </DialogTitle>
           <DialogDescription>
             <template v-if="isResumeExpired">
-              The timer for <strong>{{ store.config.title || 'Quiz' }}</strong> ended while you were away. Submit now to see your result, or discard it.
+              {{ tf(m.home.recovery.expiredDesc, { title: store.config.title || m.common.quizDefault }) }}
             </template>
             <template v-else-if="isResumeTimeUpUndecided">
-              Your configured <strong>{{ store.config.duration }} minute</strong> limit for <strong>{{ store.config.title || 'Quiz' }}</strong> was reached. Submit now or continue in overtime.
+              {{ tf(m.home.recovery.timeUpDesc, {
+                duration: store.config.duration,
+                unit: pluralUnit(store.config.duration, m.common.minuteOne, m.common.minuteMany),
+                title: store.config.title || m.common.quizDefault,
+              }) }}
             </template>
             <template v-else>
-              You have an unfinished session for <strong>{{ store.config.title || 'Quiz' }}</strong>. Choose <strong>Resume Later</strong> to save it in Recent Attempts.
+              {{ tf(m.home.recovery.inProgressDesc, { title: store.config.title || m.common.quizDefault }) }}
             </template>
           </DialogDescription>
         </DialogHeader>
@@ -1326,32 +1318,32 @@ const copyPrompt = async () => {
           />
           <div class="space-y-0.5">
             <p v-if="isResumeExpired">
-              Your strict exam clock expired at <strong>{{ resumeDeadlineLabel }}</strong>.
+              {{ tf(m.home.recovery.strictExpiredAt, { time: resumeDeadlineLabel }) }}
             </p>
             <p v-else-if="isResumeTimeUpUndecided">
-              Answered: <strong>{{ store.sessionStats.answered }} / {{ store.questions.length }}</strong> questions.
+              {{ tf(m.home.recovery.answeredCount, { answered: store.sessionStats.answered, total: store.questions.length }) }}
             </p>
             <p v-else-if="isResumeOvertime">
-              Overtime: <strong class="font-mono">{{ resumeOvertimeFormatted }}</strong>
+              {{ tf(m.home.recovery.overtimeLabel, { time: resumeOvertimeFormatted }) }}
             </p>
             <p v-else>
-              Time remaining: <strong class="font-mono">{{ resumeTimeFormatted }}</strong>
+              {{ tf(m.home.recovery.timeRemainingLabel, { time: resumeTimeFormatted }) }}
             </p>
             <p class="text-xs opacity-90">
               <template v-if="!store.hasSeenInstructions">
-                Instructions not started yet — full duration available.
+                {{ m.home.recovery.notStartedNote }}
               </template>
               <template v-else-if="isResumeTimeUpUndecided">
-                Overtime starts from 00:00 if you choose to continue.
+                {{ m.home.recovery.overtimeStartsNote }}
               </template>
               <template v-else-if="isResumeOvertime">
-                Overtime paused when tab closed.
+                {{ m.home.recovery.overtimePausedNote }}
               </template>
               <template v-else-if="!isStrictSession">
-                Timer paused when tab closed.
+                {{ m.home.recovery.timerPausedNote }}
               </template>
               <template v-else-if="!isResumeExpired && resumeDeadlineLabel">
-                Timer keeps running until {{ resumeDeadlineLabel }} (strict exam clock).
+                {{ tf(m.home.recovery.strictRunningNote, { time: resumeDeadlineLabel }) }}
               </template>
             </p>
           </div>
@@ -1377,7 +1369,7 @@ const copyPrompt = async () => {
               @click="discardAndRestart"
             >
               <Trash2 class="h-4 w-4" />
-              Discard
+              {{ m.home.recovery.discard }}
             </Button>
             <Button
               type="button"
@@ -1386,7 +1378,7 @@ const copyPrompt = async () => {
               @click="submitExpiredSession"
             >
               <BarChart3 class="h-4 w-4" />
-              Submit &amp; View Result
+              {{ m.home.recovery.submitAndView }}
             </Button>
           </template>
 
@@ -1398,7 +1390,7 @@ const copyPrompt = async () => {
               @click="submitExpiredSession"
             >
               <Send class="h-4 w-4 shrink-0" />
-              Submit &amp; View Result
+              {{ m.home.recovery.submitAndView }}
             </Button>
             <Button
               type="button"
@@ -1408,7 +1400,7 @@ const copyPrompt = async () => {
               @click="continueFromRecoveryOvertime"
             >
               <Timer class="h-4 w-4 shrink-0" />
-              Continue in Overtime
+              {{ m.home.recovery.continueOvertime }}
             </Button>
             <Button
               type="button"
@@ -1418,7 +1410,7 @@ const copyPrompt = async () => {
               @click="saveSessionForLater"
             >
               <Bookmark class="h-4 w-4 shrink-0" />
-              Save for Later
+              {{ m.home.recovery.saveForLater }}
             </Button>
             <Button
               type="button"
@@ -1428,7 +1420,7 @@ const copyPrompt = async () => {
               @click="discardAndRestart"
             >
               <Trash2 class="h-4 w-4 shrink-0" />
-              Discard &amp; Start New
+              {{ m.home.recovery.discardAndStartNew }}
             </Button>
           </template>
 
@@ -1440,7 +1432,7 @@ const copyPrompt = async () => {
               @click="resumeTest"
             >
               <Play class="h-4 w-4 shrink-0" />
-              {{ isResumeOvertime ? 'Resume in Overtime' : 'Resume Test' }}
+              {{ isResumeOvertime ? m.home.recovery.resumeOvertime : m.home.recovery.resumeTest }}
             </Button>
             <Button
               type="button"
@@ -1450,7 +1442,7 @@ const copyPrompt = async () => {
               @click="saveSessionForLater"
             >
               <Bookmark class="h-4 w-4 shrink-0" />
-              Resume Later
+              {{ m.home.recovery.resumeLater }}
             </Button>
             <Button
               type="button"
@@ -1460,7 +1452,7 @@ const copyPrompt = async () => {
               @click="discardAndRestart"
             >
               <Trash2 class="h-4 w-4 shrink-0" />
-              Discard &amp; Start New
+              {{ m.home.recovery.discardAndStartNew }}
             </Button>
           </template>
         </DialogFooter>

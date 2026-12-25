@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import { useI18n } from '@/i18n'
 import type { FontScale } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Timer, FileText, Moon, Sun, LogOut, Info } from 'lucide-vue-next'
 
 const store = useTestSessionStore()
+const { m, tf } = useI18n()
 
 const isOvertime = computed(
   () => Boolean(!store.config.strictExamClock && store.overtimeAccepted)
@@ -62,9 +64,9 @@ const fontLabelMap: Record<FontScale, string> = {
           </div>
           <span
             class="text-sm font-semibold truncate"
-            :title="store.config.title || 'Quiz'"
+            :title="store.config.title || m.common.quizDefault"
           >
-            {{ store.config.title || 'Quiz' }}
+            {{ store.config.title || m.common.quizDefault }}
           </span>
         </div>
 
@@ -73,7 +75,7 @@ const fontLabelMap: Record<FontScale, string> = {
           variant="ghost"
           size="icon"
           class="h-8 w-8 shrink-0 rounded-md"
-          :aria-label="store.isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'"
+          :aria-label="store.isDarkMode ? m.common.switchToLight : m.common.switchToDark"
           @click="toggleDarkMode"
         >
           <Sun
@@ -96,7 +98,7 @@ const fontLabelMap: Record<FontScale, string> = {
             : isLowTime
               ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
               : 'border-border bg-background'"
-          :aria-label="isOvertime ? 'Overtime elapsed' : 'Time remaining'"
+          :aria-label="isOvertime ? m.test.overtimeElapsedAria : m.test.timeRemainingAria"
         >
           <Timer class="h-3.5 w-3.5 shrink-0" />
           <span class="text-xs font-mono font-bold tabular-nums">{{ formattedTime }}</span>
@@ -108,7 +110,7 @@ const fontLabelMap: Record<FontScale, string> = {
             variant="ghost"
             size="icon"
             class="h-8 w-8 rounded-md text-xs font-bold"
-            :aria-label="`Change font size (current: ${store.fontScale})`"
+            :aria-label="tf(m.test.changeFontSizeAria, { scale: store.fontScale })"
             @click="cycleFontScale"
           >
             {{ fontLabelMap[store.fontScale] }}
@@ -118,7 +120,7 @@ const fontLabelMap: Record<FontScale, string> = {
             variant="ghost"
             size="icon"
             class="h-8 w-8 rounded-md"
-            aria-label="View test instructions"
+            :aria-label="m.test.viewInstructionsAria"
             @click="openInstructions"
           >
             <Info class="h-4 w-4" />
@@ -153,9 +155,9 @@ const fontLabelMap: Record<FontScale, string> = {
       <div class="flex items-center justify-center min-w-0 flex-1">
         <span
           class="text-base font-semibold truncate"
-          :title="store.config.title || 'Quiz'"
+          :title="store.config.title || m.common.quizDefault"
         >
-          {{ store.config.title || 'Quiz' }}
+          {{ store.config.title || m.common.quizDefault }}
         </span>
       </div>
 
@@ -165,7 +167,7 @@ const fontLabelMap: Record<FontScale, string> = {
         <div
           class="hidden md:inline-flex items-center rounded-md border bg-muted/40 p-0.5"
           role="group"
-          aria-label="Question text size"
+          :aria-label="m.test.questionTextSizeAria"
         >
           <button
             v-for="scale in (['sm', 'md', 'lg'] as FontScale[])"
@@ -176,7 +178,7 @@ const fontLabelMap: Record<FontScale, string> = {
               ? 'bg-background text-foreground shadow-sm'
               : 'text-muted-foreground hover:text-foreground'"
             :aria-pressed="store.fontScale === scale"
-            :aria-label="`Font size ${scale === 'sm' ? 'small' : scale === 'md' ? 'medium' : 'large'}`"
+            :aria-label="tf(m.test.fontSizeAria, { label: scale === 'sm' ? m.test.fontSmall : scale === 'md' ? m.test.fontMedium : m.test.fontLarge })"
             @click="setFontScale(scale)"
           >
             {{ fontLabelMap[scale] }}
@@ -187,7 +189,7 @@ const fontLabelMap: Record<FontScale, string> = {
           variant="ghost"
           size="icon"
           class="md:hidden h-9 w-9 rounded-md text-xs font-bold"
-          :aria-label="`Change font size (current: ${store.fontScale})`"
+          :aria-label="tf(m.test.changeFontSizeAria, { scale: store.fontScale })"
           @click="cycleFontScale"
         >
           {{ fontLabelMap[store.fontScale] }}
@@ -199,11 +201,11 @@ const fontLabelMap: Record<FontScale, string> = {
           variant="ghost"
           size="sm"
           class="h-9 px-2 lg:px-2.5 gap-1.5"
-          aria-label="View test instructions"
+          :aria-label="m.test.viewInstructionsAria"
           @click="openInstructions"
         >
           <Info class="h-4 w-4" />
-          <span class="hidden lg:inline">Instructions</span>
+          <span class="hidden lg:inline">{{ m.test.instructionsLabel }}</span>
         </Button>
 
         <!-- Timer (only shown during active test) -->
@@ -215,7 +217,7 @@ const fontLabelMap: Record<FontScale, string> = {
             : isLowTime
               ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
               : 'border-border'"
-          :aria-label="isOvertime ? 'Overtime elapsed' : 'Time remaining'"
+          :aria-label="isOvertime ? m.test.overtimeElapsedAria : m.test.timeRemainingAria"
         >
           <Timer class="h-4 w-4 shrink-0" />
           <span class="text-sm font-mono font-bold tabular-nums">{{ formattedTime }}</span>
@@ -241,7 +243,7 @@ const fontLabelMap: Record<FontScale, string> = {
           variant="ghost"
           size="icon"
           class="h-9 w-9 rounded-md"
-          :aria-label="store.isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'"
+          :aria-label="store.isDarkMode ? m.common.switchToLight : m.common.switchToDark"
           @click="toggleDarkMode"
         >
           <Sun

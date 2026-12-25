@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useTimer } from '@/composables/useTimer'
+import { useI18n } from '@/i18n'
 import { formatDurationSec } from '@/lib/resultAnalytics'
 import {
   Dialog,
@@ -16,6 +17,7 @@ import { CheckCircle2, XCircle, Clock, HelpCircle, Send, ArrowLeft, Timer } from
 
 const store = useTestSessionStore()
 const { submitTest } = useTimer()
+const { m, tf, pluralUnit } = useI18n()
 
 const overtimeLabel = computed(() => {
   if (store.config.strictExamClock || !store.overtimeAccepted || store.overtimeSec <= 0) return ''
@@ -45,10 +47,10 @@ const handleReturn = () => {
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2 text-lg">
           <Send class="h-5 w-5 text-primary" />
-          Submit Test?
+          {{ m.test.submitTitle }}
         </DialogTitle>
         <DialogDescription class="text-sm text-muted-foreground">
-          Please review your progress before final submission ({{ store.questions.length }} total questions). This action cannot be undone.
+          {{ tf(m.test.submitDesc, { total: store.questions.length }) }}
         </DialogDescription>
       </DialogHeader>
 
@@ -60,14 +62,14 @@ const handleReturn = () => {
             <p class="text-xl sm:text-2xl font-bold text-green-700 dark:text-green-300 leading-none">
               {{ store.sessionStats.answered }}
             </p>
-            <p class="text-[11px] sm:text-xs text-green-700 dark:text-green-400 mt-0.5 whitespace-nowrap">
-              Answered
+            <p class="text-[11px] sm:text-xs text-green-700 dark:text-green-400 mt-0.5 leading-snug">
+              {{ m.test.statusAnswered }}
             </p>
             <p
               v-if="store.sessionStats.answeredAndMarked > 0"
-              class="text-[10px] text-green-700/80 dark:text-green-400/80 whitespace-nowrap"
+              class="text-[10px] text-green-700/80 dark:text-green-400/80 leading-snug"
             >
-              incl. {{ store.sessionStats.answeredAndMarked }} marked
+              {{ tf(m.test.inclMarked, { count: store.sessionStats.answeredAndMarked }) }}
             </p>
           </div>
         </div>
@@ -78,8 +80,8 @@ const handleReturn = () => {
             <p class="text-xl sm:text-2xl font-bold text-red-600 dark:text-red-300 leading-none">
               {{ store.sessionStats.notAnswered }}
             </p>
-            <p class="text-[11px] sm:text-xs text-red-600 dark:text-red-400 mt-0.5 whitespace-nowrap">
-              Not Answered
+            <p class="text-[11px] sm:text-xs text-red-600 dark:text-red-400 mt-0.5 leading-snug">
+              {{ m.test.statusNotAnswered }}
             </p>
           </div>
         </div>
@@ -90,9 +92,9 @@ const handleReturn = () => {
             <p class="text-xl sm:text-2xl font-bold text-purple-700 dark:text-purple-300 leading-none">
               {{ store.sessionStats.markedForReview }}
             </p>
-            <p class="text-[11px] sm:text-xs text-purple-700 dark:text-purple-400 mt-0.5 whitespace-nowrap">
-              <span class="sm:hidden">Marked Only</span>
-              <span class="hidden sm:inline">Marked (No Answer)</span>
+            <p class="text-[11px] sm:text-xs text-purple-700 dark:text-purple-400 mt-0.5 leading-snug">
+              <span class="sm:hidden">{{ m.test.markedOnlyShort }}</span>
+              <span class="hidden sm:inline">{{ m.test.markedNoAnswerLong }}</span>
             </p>
           </div>
         </div>
@@ -103,8 +105,8 @@ const handleReturn = () => {
             <p class="text-xl sm:text-2xl font-bold text-foreground leading-none">
               {{ store.sessionStats.notVisited }}
             </p>
-            <p class="text-[11px] sm:text-xs text-muted-foreground mt-0.5 whitespace-nowrap">
-              Not Visited
+            <p class="text-[11px] sm:text-xs text-muted-foreground mt-0.5 leading-snug">
+              {{ m.test.statusNotVisited }}
             </p>
           </div>
         </div>
@@ -115,7 +117,7 @@ const handleReturn = () => {
         class="flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-800 dark:border-orange-800 dark:bg-orange-950/30 dark:text-orange-200"
       >
         <Timer class="h-3.5 w-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
-        <span>Overtime: <strong>+{{ overtimeLabel }}</strong> (limit: {{ store.config.duration }} min)</span>
+        <span>{{ tf(m.test.submitOvertimeLine, { time: overtimeLabel, duration: store.config.duration, unit: pluralUnit(store.config.duration, m.common.minuteOne, m.common.minuteMany) }) }}</span>
       </div>
 
       <DialogFooter class="flex-col sm:flex-row gap-2 pt-2">

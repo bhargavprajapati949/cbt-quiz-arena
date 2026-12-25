@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { QuizConfig } from '@/types'
 import { validateQuizSchema } from '@/lib/quizValidator'
+import { activeMessages, tf } from '@/i18n'
 
 /**
  * Converts standard GitHub blob page URLs into raw.githubusercontent.com URLs
@@ -30,8 +31,7 @@ export function useRemoteQuiz() {
 
     // Validate URL format — must be absolute http(s) URL
     if (!trimmedUrl || !/^https?:\/\//i.test(trimmedUrl)) {
-      fetchError.value =
-        'Invalid URL. Please provide a fully-qualified URL starting with https:// or http://.'
+      fetchError.value = activeMessages.value.errors.remoteInvalidUrl
       isLoading.value = false
       return null
     }
@@ -40,14 +40,16 @@ export function useRemoteQuiz() {
     try {
       response = await fetch(trimmedUrl)
     } catch {
-      fetchError.value =
-        'Network error: Unable to reach the URL. This may be caused by CORS restrictions, a firewall, or an invalid address. Please check the URL and try again.'
+      fetchError.value = activeMessages.value.errors.remoteNetworkError
       isLoading.value = false
       return null
     }
 
     if (!response.ok) {
-      fetchError.value = `Failed to load quiz: Server responded with HTTP ${response.status} (${response.statusText}). Please verify the URL is publicly accessible.`
+      fetchError.value = tf(activeMessages.value.errors.remoteHttpError, {
+        status: response.status,
+        statusText: response.statusText,
+      })
       isLoading.value = false
       return null
     }
@@ -56,8 +58,7 @@ export function useRemoteQuiz() {
     try {
       data = await response.json()
     } catch {
-      fetchError.value =
-        'The URL did not return valid JSON. Please make sure the URL points to a properly formatted quiz JSON file.'
+      fetchError.value = activeMessages.value.errors.remoteInvalidJson
       isLoading.value = false
       return null
     }

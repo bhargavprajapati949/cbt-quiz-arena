@@ -5,7 +5,10 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { AlertTriangle, Trash2 } from 'lucide-vue-next'
 import { parseJsonSyntax, validateQuizSchema } from '@/lib/quizValidator'
+import { useI18n } from '@/i18n'
 import type { LoadedQuizPayload, QuizInputMethodId } from './quizInputMethods'
+
+const { m } = useI18n()
 
 const props = defineProps<{
   activeSourceMethod: QuizInputMethodId | null
@@ -92,7 +95,7 @@ onUnmounted(() => {
         for="quiz-json-textarea"
         class="text-sm"
       >
-        Full Quiz JSON
+        {{ m.home.jsonInput.label }}
       </Label>
       <Button
         v-if="rawJson.length > 0"
@@ -103,7 +106,7 @@ onUnmounted(() => {
         @click="clearJson"
       >
         <Trash2 class="h-3.5 w-3.5" />
-        Clear
+        {{ m.common.clear }}
       </Button>
     </div>
 

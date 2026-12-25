@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useTestSessionStore } from '@/stores/testSession'
 import { useTimer } from '@/composables/useTimer'
+import { useI18n } from '@/i18n'
 import {
   Dialog,
   DialogContent,
@@ -14,6 +15,7 @@ import { Clock, Send, Timer } from 'lucide-vue-next'
 
 const store = useTestSessionStore()
 const { submitTest, continueInOvertime } = useTimer()
+const { m, tf, pluralUnit } = useI18n()
 
 const handleSubmit = () => {
   store.timeRemainingSec = 0
@@ -41,19 +43,22 @@ const handleContinueOvertime = () => {
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2 text-lg">
           <Clock class="h-5 w-5 text-orange-500 shrink-0" />
-          Time&apos;s Up!
+          {{ m.test.timeUpTitle }}
         </DialogTitle>
         <DialogDescription class="text-sm text-muted-foreground">
-          Your configured <strong>{{ store.config.duration }} minute</strong> limit has ended. Choose whether to submit now or keep practicing in overtime.
+          {{ tf(m.test.timeUpDesc, {
+            duration: store.config.duration,
+            unit: pluralUnit(store.config.duration, m.common.minuteOne, m.common.minuteMany),
+          }) }}
         </DialogDescription>
       </DialogHeader>
 
       <div class="rounded-lg border border-orange-200 bg-orange-50 dark:border-orange-800 dark:bg-orange-950/30 p-3 text-xs sm:text-sm text-orange-800 dark:text-orange-200 space-y-1">
         <p class="font-medium">
-          Answered: {{ store.sessionStats.answered }} / {{ store.questions.length }} questions
+          {{ tf(m.test.timeUpAnswered, { answered: store.sessionStats.answered, total: store.questions.length }) }}
         </p>
         <p class="text-xs opacity-90">
-          Your timer is paused while you decide. Overtime starts from 00:00 if you choose to continue, and will be noted on your result and AI summary.
+          {{ m.test.timeUpNote }}
         </p>
       </div>
 

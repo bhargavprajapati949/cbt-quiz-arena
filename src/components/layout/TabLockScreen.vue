@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ActiveTabLockInfo, TabLockStatus } from '@/composables/useSingleTabLock'
+import { useI18n } from '@/i18n'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,29 +19,35 @@ const emit = defineEmits<{
   keepOtherTab: []
 }>()
 
+const { m, tf } = useI18n()
+
 const primaryButtonLabel = computed<string>(() => {
   return !props.stayInactiveChosen && props.otherTabInfo?.route === 'test'
-    ? 'Move Test to This Tab'
-    : 'Use This Tab Instead'
+    ? m.value.tabLock.moveTestBtn
+    : m.value.tabLock.useThisTabBtn
 })
 
 const otherTabSummary = computed<string>(() => {
-  if (!props.otherTabInfo) return 'Another CBT Quiz Arena tab is currently open.'
+  if (!props.otherTabInfo) return m.value.tabLock.summaryDefault
   const title = props.otherTabInfo.quizTitle?.trim()
   switch (props.otherTabInfo.route) {
     case 'test':
-      return title ? `Active test open: "${title}".` : 'An active test is currently open in the other tab.'
+      return title
+        ? tf(m.value.tabLock.summaryTestNamed, { title })
+        : m.value.tabLock.summaryTestUnnamed
     case 'result':
-      return title ? `Result page open: "${title}".` : 'A result page is currently open in the other tab.'
+      return title
+        ? tf(m.value.tabLock.summaryResultNamed, { title })
+        : m.value.tabLock.summaryResultUnnamed
     default:
-      return 'The home page is currently open in the other tab.'
+      return m.value.tabLock.summaryHome
   }
 })
 </script>
 
 <template>
   <div class="min-h-screen bg-background flex flex-col">
-    <PageHeader title="CBT Quiz Arena" />
+    <PageHeader :title="m.common.brand" />
 
     <main class="flex-1 flex items-center justify-center p-4">
       <Card class="w-full max-w-md shadow-sm">
@@ -61,25 +68,25 @@ const otherTabSummary = computed<string>(() => {
             class="text-xl"
           >
             <template v-if="stayInactiveChosen">
-              This Tab Is Inactive
+              {{ m.tabLock.titleInactive }}
             </template>
             <template v-else-if="status === 'displaced'">
-              Session Moved to Another Tab
+              {{ m.tabLock.titleDisplaced }}
             </template>
             <template v-else>
-              CBT Quiz Arena Is Open in Another Tab
+              {{ m.tabLock.titleBlocked }}
             </template>
           </CardTitle>
 
           <CardDescription class="leading-relaxed">
             <template v-if="stayInactiveChosen">
-              You can safely close this tab and switch back to your other CBT Quiz Arena tab.
+              {{ m.tabLock.descInactive }}
             </template>
             <template v-else-if="status === 'displaced'">
-              Your latest progress was saved before switching. Continue in the other tab, or switch back here anytime.
+              {{ m.tabLock.descDisplaced }}
             </template>
             <template v-else>
-              {{ otherTabSummary }} Only one tab can run at a time to keep your answers and timer accurate.
+              {{ otherTabSummary }} {{ m.tabLock.descBlockedSuffix }}
             </template>
           </CardDescription>
         </CardHeader>
@@ -89,7 +96,7 @@ const otherTabSummary = computed<string>(() => {
             v-if="otherTabClosed"
             class="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800 dark:border-green-800 dark:bg-green-950/30 dark:text-green-200 text-center"
           >
-            The other tab appears to be closed. Click <strong>{{ primaryButtonLabel }}</strong> to continue.
+            {{ tf(m.tabLock.otherTabClosedHint, { button: primaryButtonLabel }) }}
           </p>
 
           <Button
@@ -110,7 +117,7 @@ const otherTabSummary = computed<string>(() => {
             class="w-full min-h-[42px]"
             @click="emit('keepOtherTab')"
           >
-            Keep Other Tab Active
+            {{ m.tabLock.keepOtherBtn }}
           </Button>
         </CardContent>
       </Card>

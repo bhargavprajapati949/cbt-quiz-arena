@@ -19,6 +19,7 @@ import {
   downloadAiFeedbackMarkdown,
 } from '@/lib/exportAiReport'
 import { renderRichText, renderRichInline, hasVisualOptions } from '@/lib/renderRichContent'
+import { useI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import ExportResultMenu from '@/components/result/ExportResultMenu.vue'
@@ -63,6 +64,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useTestSessionStore()
+const { locale, m, tf, formatDateTime } = useI18n()
 
 const renderSafe = (text: string): string => renderRichText(text)
 const renderSafeOption = (text: string): string => renderRichInline(text)
@@ -233,25 +235,23 @@ const filteredQuestions = computed(() => {
 })
 
 const printHeaderLabel = computed(() => {
-  if (!hasActiveFilters.value) return 'All Questions'
+  if (!hasActiveFilters.value) return m.value.result.printAll
   const labels: Record<string, string> = {
-    correct: 'Correct',
-    incorrect: 'Incorrect',
-    unattempted: 'Unattempted',
-    subjective: 'Subjective',
+    correct: m.value.result.correct,
+    incorrect: m.value.result.incorrect,
+    unattempted: m.value.result.unattempted,
+    subjective: m.value.result.filterSubjective.replace(/\s*\(\{count\}\)/, ''),
   }
   const names = activeFilters.value.map((f) => labels[f] || f)
   if (filterMarkedOnly.value) {
-    names.push('Marked for Review')
+    names.push(m.value.result.markedBadge)
   }
-  return `Reviewing: ${names.join(', ')} Questions`
+  return tf(m.value.result.printFiltered, { names: names.join(', ') })
 })
 
 const formattedExportDate = computed(() => {
   if (!props.exportedAt) return ''
-  const date = new Date(props.exportedAt)
-  if (Number.isNaN(date.getTime())) return props.exportedAt
-  return date.toLocaleString()
+  return formatDateTime(props.exportedAt)
 })
 
 const aiCopied = ref<boolean>(false)
@@ -271,11 +271,12 @@ const handleDownloadHtml = () => {
   actionError.value = null
   if (props.standalone) {
     if (!props.pristineHtml) {
-      actionError.value = 'Unable to re-export this saved HTML file because the original template snapshot is unavailable.'
+      actionError.value = m.value.result.htmlReexportMissing
       return
     }
     try {
       exportStandaloneUpdatedHtml(props.pristineHtml, {
+        locale: locale.value,
         isDarkMode: store.isDarkMode,
         timeRemainingSec: store.timeRemainingSec,
         overtimeSec: store.overtimeSec,
@@ -285,7 +286,7 @@ const handleDownloadHtml = () => {
         attempts: store.attempts,
       })
     } catch (error) {
-      actionError.value = error instanceof Error ? error.message : 'Failed to save updated HTML.'
+      actionError.value = error instanceof Error ? error.message : m.value.result.htmlSaveError
     }
     return
   }
@@ -306,7 +307,7 @@ const handleCopyForAi = async () => {
       aiCopied.value = false
     }, 2000)
   } catch {
-    actionError.value = 'Could not copy to clipboard. Use "Download text summary" instead.'
+    actionError.value = m.value.result.copyAiError
   }
 }
 
@@ -330,7 +331,7 @@ const handlePrint = () => {
 <template>
   <div class="min-h-screen bg-background">
     <!-- Sticky header with dark mode toggle and result actions -->
-    <PageHeader title="CBT Quiz Arena">
+    <PageHeader :title="m.common.brand">
       <template #actions>
         <ExportResultMenu
           :standalone="standalone"
@@ -346,11 +347,11 @@ const handlePrint = () => {
           type="button"
           variant="outline"
           class="h-9 sm:h-10 gap-1.5"
-          aria-label="Exit to Home"
+          :aria-label="m.result.exitToHome"
           @click="emit('exit')"
         >
           <Home class="h-4 w-4" />
-          <span class="hidden sm:inline">Exit to Home</span>
+          <span class="hidden sm:inline">{{ m.result.exitToHome }}</span>
         </Button>
       </template>
     </PageHeader>
@@ -367,7 +368,7 @@ const handlePrint = () => {
       <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 class="text-2xl font-bold text-foreground tracking-tight">
-            {{ store.config.title || 'Quiz' }} - Result
+            {{ store.config.title || m.common.quizDefault }} - {{ m.result.pageTitleSuffix }}
           </h1>
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <span
@@ -375,20 +376,20 @@ const handlePrint = () => {
               class="inline-flex items-center gap-1 rounded-full border border-orange-300 bg-orange-50 px-2.5 py-0.5 text-[11px] font-medium text-orange-800 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-300"
             >
               <Timer class="h-3 w-3 shrink-0" />
-              +{{ overtimeLabel }} overtime
+              {{ tf(m.result.overtimePill, { time: overtimeLabel }) }}
             </span>
             <span
               v-if="store.wasPausedOrResumed"
               class="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
               <PauseCircle class="h-3 w-3 shrink-0" />
-              Timer paused / resumed
+              {{ m.result.resumedPill }}
             </span>
             <p
               v-if="standalone && formattedExportDate"
               class="text-xs text-muted-foreground"
             >
-              Saved interactive result exported on {{ formattedExportDate }}
+              {{ tf(m.result.savedExportedOn, { date: formattedExportDate }) }}
             </p>
           </div>
         </div>
@@ -405,7 +406,7 @@ const handlePrint = () => {
             @click="emit('retryMissed')"
           >
             <RefreshCw class="h-3.5 w-3.5" />
-            Retry Incorrect &amp; Skipped ({{ missedCount }})
+            {{ tf(m.result.retryMissed, { count: missedCount }) }}
           </Button>
           <Button
             type="button"
@@ -415,7 +416,7 @@ const handlePrint = () => {
             @click="emit('retakeFull')"
           >
             <RotateCcw class="h-3.5 w-3.5" />
-            Retake Full Quiz
+            {{ m.result.retakeFull }}
           </Button>
         </div>
       </div>
@@ -432,7 +433,7 @@ const handlePrint = () => {
               <span class="text-sm font-medium text-muted-foreground">/ {{ scoringResult.maxMarks }}</span>
             </p>
             <p class="text-xs text-muted-foreground mt-1">
-              Total Score
+              {{ m.result.totalScore }}
             </p>
           </CardContent>
         </Card>
@@ -442,17 +443,17 @@ const handlePrint = () => {
               {{ scoringResult.scorePct.toFixed(1) }}%
             </p>
             <p class="text-xs text-muted-foreground mt-1">
-              Score Percentage
+              {{ m.result.scorePct }}
             </p>
           </CardContent>
         </Card>
         <Card class="text-center">
           <CardContent class="pt-4 pb-3">
             <p class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-              {{ scoringResult.accuracyPct !== null ? `${scoringResult.accuracyPct.toFixed(1)}%` : 'N/A' }}
+              {{ scoringResult.accuracyPct !== null ? `${scoringResult.accuracyPct.toFixed(1)}%` : m.result.notAvailable }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
-              MCQ Accuracy
+              {{ m.result.mcqAccuracy }}
               <span v-if="scoringResult.correct + scoringResult.incorrect > 0">
                 ({{ scoringResult.correct }}/{{ scoringResult.correct + scoringResult.incorrect }})
               </span>
@@ -471,10 +472,10 @@ const handlePrint = () => {
               {{ totalTimeSpentLabel }}
             </p>
             <p class="text-xs text-muted-foreground mt-1">
-              {{ `Time Spent (of ${store.config.duration} min` }}<span
+              {{ tf(m.result.timeSpentOf, { duration: store.config.duration }) }}<span
                 v-if="overtimeLabel"
                 class="text-orange-600 dark:text-orange-400 font-medium"
-              >{{ `, +${overtimeLabel} overtime` }}</span>{{ ')' }}
+              >{{ tf(m.result.timeSpentOvertime, { time: overtimeLabel }) }}</span>{{ ')' }}
             </p>
           </CardContent>
         </Card>
@@ -488,7 +489,7 @@ const handlePrint = () => {
               {{ store.questions.length }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5">
-              Total Questions
+              {{ m.result.totalQuestions }}
             </p>
           </CardContent>
         </Card>
@@ -498,7 +499,7 @@ const handlePrint = () => {
               {{ scoringResult.correct }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5">
-              Correct
+              {{ m.result.correct }}
             </p>
           </CardContent>
         </Card>
@@ -508,7 +509,7 @@ const handlePrint = () => {
               {{ scoringResult.incorrect }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5">
-              Incorrect
+              {{ m.result.incorrect }}
             </p>
           </CardContent>
         </Card>
@@ -518,7 +519,7 @@ const handlePrint = () => {
               {{ scoringResult.unattempted }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5">
-              Unattempted
+              {{ m.result.unattempted }}
             </p>
           </CardContent>
         </Card>
@@ -535,7 +536,7 @@ const handlePrint = () => {
               {{ scoringResult.pendingGrading }}
             </p>
             <p class="text-xs text-muted-foreground mt-0.5">
-              {{ scoringResult.subjective > 0 && scoringResult.pendingGrading === 0 ? 'All Graded' : 'Pending Grading' }}
+              {{ scoringResult.subjective > 0 && scoringResult.pendingGrading === 0 ? m.result.allGraded : m.result.pendingGrading }}
             </p>
           </CardContent>
         </Card>
@@ -544,15 +545,22 @@ const handlePrint = () => {
       <!-- Marking Scheme Note -->
       <div
         v-if="markingScheme.negativePenalty > 0"
-        class="mb-6 p-3 bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 rounded-lg text-sm text-amber-800 dark:text-amber-200"
+        class="mb-6 flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 rounded-lg text-sm text-amber-800 dark:text-amber-200"
       >
-        ⚠️ Negative marking is enabled: -{{ formatMark(markingScheme.negativePenalty) }} per incorrect answer (Correct: +{{ formatMark(markingScheme.marksPerQuestion) }}).
+        <span
+          aria-hidden="true"
+          class="shrink-0"
+        >⚠️</span>
+        <span>{{ tf(m.result.schemeWithNeg, {
+          neg: formatMark(markingScheme.negativePenalty),
+          marks: formatMark(markingScheme.marksPerQuestion),
+        }) }}</span>
       </div>
       <div
         v-else-if="markingScheme.marksPerQuestion !== 1"
         class="mb-6 p-3 bg-blue-50 border border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 rounded-lg text-sm text-blue-800 dark:text-blue-200"
       >
-        Marking scheme: +{{ formatMark(markingScheme.marksPerQuestion) }} per correct answer · No negative marking.
+        {{ tf(m.result.schemeNoNeg, { marks: formatMark(markingScheme.marksPerQuestion) }) }}
       </div>
 
       <!-- Topic-wise Accuracy Breakdown -->
@@ -566,7 +574,7 @@ const handlePrint = () => {
             class="text-base font-semibold flex items-center gap-2"
           >
             <Tag class="h-4 w-4 text-muted-foreground" />
-            Topic-wise Accuracy Breakdown
+            {{ m.result.topicBreakdownTitle }}
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-3">
@@ -580,13 +588,13 @@ const handlePrint = () => {
               <span class="text-muted-foreground">
                 <template v-if="item.accuracyPct !== null">
                   <strong class="text-foreground">{{ item.accuracyPct.toFixed(1) }}%</strong>
-                  ({{ item.correct }}/{{ item.correct + item.incorrect }} MCQs)
+                  {{ tf(m.result.topicMcqs, { correct: item.correct, total: item.correct + item.incorrect }) }}
                 </template>
                 <template v-else>
-                  No MCQs attempted
+                  {{ m.result.topicNoMcqs }}
                 </template>
-                <span v-if="item.unattempted > 0"> · {{ item.unattempted }} skipped</span>
-                <span v-if="item.subjective > 0"> · {{ item.subjective }} subjective</span>
+                <span v-if="item.unattempted > 0"> · {{ tf(m.result.topicSkipped, { count: item.unattempted }) }}</span>
+                <span v-if="item.subjective > 0"> · {{ tf(m.result.topicSubjective, { count: item.subjective }) }}</span>
               </span>
             </div>
             <div class="h-2 w-full rounded-full bg-muted overflow-hidden">
@@ -602,7 +610,7 @@ const handlePrint = () => {
 
       <!-- Question-wise Review -->
       <h2 class="text-xl font-bold mb-4">
-        Question-wise Review
+        {{ m.result.reviewHeading }}
       </h2>
 
       <!-- Multi-Select Outcome Filter Bar -->
@@ -618,7 +626,7 @@ const handlePrint = () => {
           @click="toggleFilter('correct')"
         >
           <CheckCircle class="h-3.5 w-3.5" />
-          Correct ({{ scoringResult.correct }})
+          {{ tf(m.result.filterCorrect, { count: scoringResult.correct }) }}
         </button>
         <button
           type="button"
@@ -630,7 +638,7 @@ const handlePrint = () => {
           @click="toggleFilter('incorrect')"
         >
           <XCircle class="h-3.5 w-3.5" />
-          Incorrect ({{ scoringResult.incorrect }})
+          {{ tf(m.result.filterIncorrect, { count: scoringResult.incorrect }) }}
         </button>
         <button
           type="button"
@@ -642,7 +650,7 @@ const handlePrint = () => {
           @click="toggleFilter('unattempted')"
         >
           <MinusCircle class="h-3.5 w-3.5" />
-          Unattempted ({{ scoringResult.unattempted }})
+          {{ tf(m.result.filterUnattempted, { count: scoringResult.unattempted }) }}
         </button>
         <button
           v-if="scoringResult.subjective > 0"
@@ -655,7 +663,7 @@ const handlePrint = () => {
           @click="toggleFilter('subjective')"
         >
           <PenLine class="h-3.5 w-3.5" />
-          Subjective ({{ scoringResult.subjective }})
+          {{ tf(m.result.filterSubjective, { count: scoringResult.subjective }) }}
         </button>
         <button
           v-if="markedCount > 0"
@@ -668,7 +676,7 @@ const handlePrint = () => {
           @click="filterMarkedOnly = !filterMarkedOnly"
         >
           <Flag class="h-3.5 w-3.5" />
-          Marked for Review ({{ markedCount }})
+          {{ tf(m.result.filterMarked, { count: markedCount }) }}
         </button>
         <button
           v-if="hasActiveFilters"
@@ -677,7 +685,7 @@ const handlePrint = () => {
           @click="clearFilters"
         >
           <X class="h-3.5 w-3.5" />
-          Clear Filters
+          {{ m.result.clearFilters }}
         </button>
       </div>
 
@@ -693,7 +701,7 @@ const handlePrint = () => {
       >
         <CardContent class="space-y-3">
           <p class="text-sm text-muted-foreground">
-            No questions match the selected filter(s).
+            {{ m.result.emptyFilter }}
           </p>
           <Button
             type="button"
@@ -701,7 +709,7 @@ const handlePrint = () => {
             size="sm"
             @click="clearFilters"
           >
-            Show All Questions
+            {{ m.result.showAll }}
           </Button>
         </CardContent>
       </Card>
@@ -734,14 +742,14 @@ const handlePrint = () => {
                   class="inline-flex items-center gap-1 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-950/50 dark:text-purple-300 px-2 py-0.5 text-[11px] font-medium"
                 >
                   <Flag class="h-3 w-3" />
-                  Marked
+                  {{ m.result.markedBadge }}
                 </span>
               </div>
 
               <span
                 v-if="review.timeSpentSec >= 0.5"
                 class="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                :title="`Time spent viewing Q${review.index + 1}`"
+                :title="tf(m.result.timeSpentTitle, { num: review.index + 1 })"
               >
                 <Clock class="h-3 w-3" />
                 {{ formatDurationSec(review.timeSpentSec) }}
@@ -767,7 +775,7 @@ const handlePrint = () => {
               class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300 text-xs font-medium"
             >
               <MinusCircle class="h-3.5 w-3.5" />
-              Unattempted
+              {{ m.result.unattemptedBadge }}
             </div>
 
             <!-- MCQ Options with State Highlighting -->
@@ -855,7 +863,7 @@ const handlePrint = () => {
               class="mt-2"
             >
               <p class="text-xs font-medium text-muted-foreground mb-1.5">
-                Your Response:
+                {{ m.result.yourResponse }}
               </p>
               <blockquote class="border-l-4 border-amber-400 dark:border-amber-500 bg-amber-50/70 dark:bg-amber-950/30 rounded-r-lg px-4 py-3 text-sm text-foreground italic">
                 {{ review.textResponse }}
@@ -866,7 +874,7 @@ const handlePrint = () => {
               class="mt-2"
             >
               <p class="text-xs text-muted-foreground italic">
-                No response provided.
+                {{ m.result.noResponse }}
               </p>
             </div>
 
@@ -877,7 +885,7 @@ const handlePrint = () => {
             >
               <div class="flex items-center gap-1.5 text-xs font-semibold text-blue-800 dark:text-blue-300 mb-1">
                 <Lightbulb class="h-3.5 w-3.5 shrink-0" />
-                Explanation
+                {{ m.result.explanation }}
               </div>
               <!-- eslint-disable-next-line vue/no-v-html -->
               <div
@@ -892,7 +900,7 @@ const handlePrint = () => {
               v-if="(review.isSubjective || review.isOther) && !review.isUnattempted"
               class="no-print flex flex-wrap items-center gap-2 pt-3 border-t mt-3"
             >
-              <span class="text-xs font-medium text-muted-foreground mr-1">Quick Grade:</span>
+              <span class="text-xs font-medium text-muted-foreground mr-1">{{ m.result.quickGrade }}</span>
               <Button
                 type="button"
                 size="sm"
@@ -904,7 +912,7 @@ const handlePrint = () => {
                 @click="quickGrade(review.questionId, incorrectManualValue)"
               >
                 <XCircle class="h-3.5 w-3.5" />
-                Incorrect ({{ markingScheme.negativePenalty > 0 ? `-${formatMark(markingScheme.negativePenalty)}` : '0' }})
+                {{ tf(m.result.incorrectGrade, { value: markingScheme.negativePenalty > 0 ? `-${formatMark(markingScheme.negativePenalty)}` : '0' }) }}
               </Button>
               <Button
                 type="button"
@@ -917,14 +925,14 @@ const handlePrint = () => {
                 @click="quickGrade(review.questionId, markingScheme.marksPerQuestion)"
               >
                 <CheckCircle class="h-3.5 w-3.5" />
-                Correct (+{{ formatMark(markingScheme.marksPerQuestion) }})
+                {{ tf(m.result.correctGrade, { value: formatMark(markingScheme.marksPerQuestion) }) }}
               </Button>
               <div class="flex items-center gap-1.5">
                 <Label
                   :for="`manual-${review.questionId}`"
                   class="text-xs text-muted-foreground whitespace-nowrap"
                 >
-                  Partial:
+                  {{ m.result.partialLabel }}
                 </Label>
                 <Input
                   :id="`manual-${review.questionId}`"

@@ -40,6 +40,9 @@ import {
   isDefaultMarkingScheme,
   resolveMarkingScheme,
 } from '@/lib/resultAnalytics'
+import { useI18n } from '@/i18n'
+
+const { m, tf, formatDateTime, formatTime } = useI18n()
 
 const historyStore = useQuizHistoryStore()
 const sessionStore = useTestSessionStore()
@@ -93,16 +96,7 @@ onUnmounted(() => {
 
 const clone = <T>(val: T): T => JSON.parse(JSON.stringify(val)) as T
 
-const formatAttemptDate = (iso: string): string => {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
+const formatAttemptDate = (iso: string): string => formatDateTime(iso)
 
 const formatClock = (totalSeconds: number): string => {
   const safe = Math.max(0, Math.round(totalSeconds))
@@ -115,12 +109,7 @@ const formatClock = (totalSeconds: number): string => {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
-const formatDeadline = (endsAt: number): string => {
-  return new Date(endsAt).toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
+const formatDeadline = (endsAt: number): string => formatTime(endsAt)
 
 const getDraftRemainingSec = (draft: InProgressDraftMeta): number => {
   if (!draft.hasSeenInstructions || !draft.config.strictExamClock || !draft.endsAt) {
@@ -187,7 +176,7 @@ const stashActiveSessionIfAny = async (): Promise<boolean> => {
     endsAt: isStrict ? sessionStore.endsAt : undefined,
   })
   if (!saved.saved) {
-    actionError.value = saved.error || 'Could not save your current active test before switching.'
+    actionError.value = saved.error || m.value.recent.errStashActive
     return false
   }
   return true
@@ -204,7 +193,7 @@ const resumeDraft = async (draft: InProgressDraftMeta) => {
   try {
     const fullDraft = await historyStore.getFullDraft(draft.id)
     if (!fullDraft) {
-      actionError.value = 'Unable to load this saved draft from browser storage.'
+      actionError.value = m.value.recent.errLoadDraft
       return
     }
     const stashed = await stashActiveSessionIfAny()
@@ -248,7 +237,7 @@ const submitExpiredDraft = async (draft: InProgressDraftMeta) => {
   try {
     const fullDraft = await historyStore.getFullDraft(draft.id)
     if (!fullDraft) {
-      actionError.value = 'Unable to load this saved draft from browser storage.'
+      actionError.value = m.value.recent.errLoadDraft
       return
     }
     const stashed = await stashActiveSessionIfAny()
@@ -264,7 +253,7 @@ const submitExpiredDraft = async (draft: InProgressDraftMeta) => {
       wasPausedOrResumed: fullDraft.wasPausedOrResumed,
     })
     if (!saved.saved) {
-      actionError.value = saved.error || 'Could not save completed result to browser storage.'
+      actionError.value = saved.error || m.value.recent.errSaveCompleted
       return
     }
 
@@ -314,7 +303,7 @@ const viewResult = async (entry: HistoryEntryMeta) => {
   try {
     const fullEntry = await historyStore.getFullEntry(entry.id)
     if (!fullEntry) {
-      actionError.value = 'Unable to load this attempt from browser storage.'
+      actionError.value = m.value.recent.errLoadAttempt
       return
     }
     const stashed = await stashActiveSessionIfAny()
@@ -349,7 +338,7 @@ const retakeAttempt = async (entry: HistoryEntryMeta) => {
   try {
     const fullEntry = await historyStore.getFullEntry(entry.id)
     if (!fullEntry) {
-      actionError.value = 'Unable to load this attempt from browser storage.'
+      actionError.value = m.value.recent.errLoadAttempt
       return
     }
     const stashed = await stashActiveSessionIfAny()
@@ -419,13 +408,13 @@ const confirmDeleteFavorite = async () => {
             class="flex items-center gap-2 text-xl"
           >
             <History class="h-5 w-5" />
-            Recent Attempts
+            {{ m.recent.title }}
           </CardTitle>
           <CardDescription class="mt-1">
             <template v-if="drafts.length > 0">
-              Saved in-progress tests are kept separately (up to {{ MAX_SAVED_DRAFTS }}).
+              {{ tf(m.recent.draftsNote, { max: MAX_SAVED_DRAFTS }) }}
             </template>
-            Last {{ MAX_NON_FAVORITE_HISTORY }} non-favorite completed attempts are kept automatically on this device. Star important tests to keep them pinned.
+            {{ tf(m.recent.historyNote, { max: MAX_NON_FAVORITE_HISTORY }) }}
           </CardDescription>
         </div>
 
@@ -438,7 +427,7 @@ const confirmDeleteFavorite = async () => {
           @click="showClearDialog = true"
         >
           <Trash2 class="h-3.5 w-3.5" />
-          Clear History
+          {{ m.recent.clearHistory }}
         </Button>
       </div>
     </CardHeader>
@@ -483,62 +472,65 @@ const confirmDeleteFavorite = async () => {
                 class="h-2.5 w-2.5"
               />
               <template v-if="isDraftExpired(draft)">
-                Time Expired
+                {{ m.recent.badgeExpired }}
               </template>
               <template v-else-if="isDraftTimeUpUndecided(draft)">
-                Time Up
+                {{ m.recent.badgeTimeUp }}
               </template>
               <template v-else-if="isDraftOvertime(draft)">
-                Overtime
+                {{ m.recent.badgeOvertime }}
               </template>
               <template v-else>
-                In Progress
+                {{ m.recent.badgeInProgress }}
               </template>
             </span>
             <p class="text-sm font-semibold text-foreground truncate max-w-full">
-              {{ draft.config.title || 'Quiz' }}
+              {{ draft.config.title || m.common.quizDefault }}
             </p>
             <span
               v-if="!draft.config.strictExamClock && draft.hasSeenInstructions && !isDraftTimeUpUndecided(draft)"
               class="inline-flex items-center gap-1 rounded-full bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 text-[10px] font-medium"
             >
               <PauseCircle class="h-2.5 w-2.5" />
-              Paused
+              {{ m.recent.badgePaused }}
             </span>
           </div>
           <div class="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-            <span class="whitespace-nowrap">Saved {{ formatAttemptDate(draft.savedAt) }} · {{ draft.answeredCount }}/{{ draft.questionCount }} answered</span>
+            <span class="whitespace-nowrap">
+              {{ tf(m.recent.savedSummary, { date: formatAttemptDate(draft.savedAt), answered: draft.answeredCount, total: draft.questionCount }) }}
+            </span>
             <span
               v-if="isDraftExpired(draft)"
               class="whitespace-nowrap font-medium text-red-700 dark:text-red-300"
             >
-              Ended at {{ draft.endsAt ? formatDeadline(draft.endsAt) : '00:00' }}
+              {{ tf(m.recent.endedAt, { time: draft.endsAt ? formatDeadline(draft.endsAt) : '00:00' }) }}
             </span>
             <span
               v-else-if="isDraftTimeUpUndecided(draft)"
               class="whitespace-nowrap font-medium text-orange-700 dark:text-orange-300"
             >
-              Choose Submit or Overtime
+              {{ m.recent.chooseSubmitOrOvertime }}
             </span>
             <span
               v-else-if="isDraftOvertime(draft)"
               class="whitespace-nowrap font-medium text-orange-700 dark:text-orange-300"
             >
-              <strong class="font-mono">+{{ formatClock(draft.overtimeSec ?? 0) }}</strong> overtime
+              {{ tf(m.recent.overtimeElapsed, { time: `+${formatClock(draft.overtimeSec ?? 0)}` }) }}
             </span>
             <span
               v-else-if="!draft.hasSeenInstructions"
               class="whitespace-nowrap font-medium text-foreground"
             >
-              Not started · {{ formatClock(draft.timeRemainingSec) }}
+              {{ tf(m.recent.notStarted, { time: formatClock(draft.timeRemainingSec) }) }}
             </span>
             <span
               v-else
               class="whitespace-nowrap"
             >
-              <strong class="font-mono font-medium text-foreground">{{ formatClock(getDraftRemainingSec(draft)) }}</strong> left
+              <strong class="font-mono font-medium text-foreground">{{ formatClock(getDraftRemainingSec(draft)) }}</strong>
+              {{ tf(m.recent.timeLeft, { time: '' }).trim() }}
               <template v-if="draft.config.strictExamClock && draft.endsAt">
-                (until {{ formatDeadline(draft.endsAt) }})
+                {{ tf(m.recent.untilTime, { time: formatDeadline(draft.endsAt) }) }}
               </template>
             </span>
           </div>
@@ -561,7 +553,7 @@ const confirmDeleteFavorite = async () => {
               v-else
               class="h-3.5 w-3.5"
             />
-            Submit &amp; View Result
+            {{ m.recent.submitAndView }}
           </Button>
           <template v-else-if="isDraftTimeUpUndecided(draft)">
             <Button
@@ -579,7 +571,7 @@ const confirmDeleteFavorite = async () => {
                 v-else
                 class="h-3.5 w-3.5"
               />
-              Submit
+              {{ m.recent.submit }}
             </Button>
             <Button
               type="button"
@@ -590,7 +582,7 @@ const confirmDeleteFavorite = async () => {
               @click="resumeDraft(draft)"
             >
               <Timer class="h-3.5 w-3.5" />
-              Overtime
+              {{ m.recent.overtime }}
             </Button>
           </template>
           <Button
@@ -609,7 +601,7 @@ const confirmDeleteFavorite = async () => {
               v-else
               class="h-3.5 w-3.5"
             />
-            {{ isDraftOvertime(draft) ? 'Resume Overtime' : 'Resume' }}
+            {{ isDraftOvertime(draft) ? m.recent.resumeOvertime : m.recent.resume }}
           </Button>
           <Button
             type="button"
@@ -617,7 +609,7 @@ const confirmDeleteFavorite = async () => {
             size="icon"
             class="h-9 w-9 sm:h-8 sm:w-8 text-muted-foreground hover:text-destructive ml-auto sm:ml-0"
             :disabled="busyItemId === draft.id"
-            :aria-label="`Discard ${draft.config.title || 'Quiz'} draft`"
+            :aria-label="tf(m.recent.discardDraftAria, { title: draft.config.title || m.common.quizDefault })"
             @click="requestDiscardDraft(draft)"
           >
             <Trash2 class="h-4 w-4" />
@@ -637,7 +629,9 @@ const confirmDeleteFavorite = async () => {
             type="button"
             class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :aria-pressed="entry.isFavorite"
-            :aria-label="entry.isFavorite ? `Remove ${entry.config.title || 'Quiz'} from favorites` : `Favorite ${entry.config.title || 'Quiz'}`"
+            :aria-label="entry.isFavorite
+              ? tf(m.recent.unfavoriteAria, { title: entry.config.title || m.common.quizDefault })
+              : tf(m.recent.favoriteAria, { title: entry.config.title || m.common.quizDefault })"
             @click="historyStore.toggleFavorite(entry.id)"
           >
             <Star
@@ -651,7 +645,7 @@ const confirmDeleteFavorite = async () => {
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-1.5">
               <p class="text-sm font-semibold text-foreground truncate max-w-full">
-                {{ entry.config.title || 'Quiz' }}
+                {{ entry.config.title || m.common.quizDefault }}
               </p>
               <span
                 v-if="!isDefaultMarkingScheme(entry.config)"
@@ -662,33 +656,33 @@ const confirmDeleteFavorite = async () => {
               <span
                 v-if="entry.summary.pendingGrading > 0"
                 class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                :title="`${entry.summary.pendingGrading} written/custom answer${entry.summary.pendingGrading === 1 ? '' : 's'} waiting for manual grading in View Result`"
+                :title="tf(m.recent.badgeToGradeTitle, { count: entry.summary.pendingGrading })"
               >
-                {{ entry.summary.pendingGrading }} to grade
+                {{ tf(m.recent.badgeToGrade, { count: entry.summary.pendingGrading }) }}
               </span>
               <span
                 v-if="(entry.overtimeSec ?? 0) > 0"
                 class="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-medium text-orange-800 dark:bg-orange-950/60 dark:text-orange-300"
               >
                 <Timer class="h-2.5 w-2.5" />
-                +{{ formatDurationSec(entry.overtimeSec ?? 0) }} overtime
+                {{ tf(m.recent.badgeOvertimeCompleted, { time: formatDurationSec(entry.overtimeSec ?? 0) }) }}
               </span>
               <span
                 v-if="entry.wasPausedOrResumed"
                 class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
                 <PauseCircle class="h-2.5 w-2.5" />
-                Resumed
+                {{ m.recent.badgeResumed }}
               </span>
             </div>
             <div class="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-              <span class="whitespace-nowrap">{{ formatAttemptDate(entry.completedAt) }} · {{ entry.questionCount }} Qs</span>
+              <span class="whitespace-nowrap">{{ tf(m.recent.completedMeta, { date: formatAttemptDate(entry.completedAt), count: entry.questionCount }) }}</span>
               <span class="whitespace-nowrap">
                 <strong class="font-medium text-foreground">
                   {{ entry.summary.total.toFixed(2) }} / {{ entry.summary.maxMarks }} ({{ entry.summary.scorePct.toFixed(1) }}%)
                 </strong>
                 <template v-if="entry.summary.accuracyPct !== null">
-                  · {{ entry.summary.accuracyPct.toFixed(1) }}% accuracy
+                  · {{ tf(m.recent.accuracySuffix, { pct: entry.summary.accuracyPct.toFixed(1) }) }}
                 </template>
               </span>
             </div>
@@ -712,7 +706,7 @@ const confirmDeleteFavorite = async () => {
               v-else
               class="h-3.5 w-3.5"
             />
-            View Result
+            {{ m.recent.viewResult }}
           </Button>
           <Button
             type="button"
@@ -723,7 +717,7 @@ const confirmDeleteFavorite = async () => {
             @click="retakeAttempt(entry)"
           >
             <RotateCcw class="h-3.5 w-3.5" />
-            Retake
+            {{ m.recent.retake }}
           </Button>
           <Button
             type="button"
@@ -731,7 +725,7 @@ const confirmDeleteFavorite = async () => {
             size="icon"
             class="h-9 w-9 sm:h-8 sm:w-8 text-muted-foreground hover:text-destructive ml-auto sm:ml-0"
             :disabled="busyItemId === entry.id"
-            :aria-label="`Delete ${entry.config.title || 'Quiz'} attempt`"
+            :aria-label="tf(m.recent.deleteAttemptAria, { title: entry.config.title || m.common.quizDefault })"
             @click="requestDelete(entry)"
           >
             <Trash2 class="h-4 w-4" />
@@ -749,20 +743,20 @@ const confirmDeleteFavorite = async () => {
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <AlertTriangle class="h-5 w-5 text-amber-500 shrink-0" />
-          Clear Recent Attempts?
+          {{ m.recent.clearTitle }}
         </DialogTitle>
         <DialogDescription>
           <template v-if="historyStore.favoriteCount > 0 && historyStore.nonFavoriteCount > 0">
-            You have <strong>{{ historyStore.favoriteCount }}</strong> starred attempt(s) and <strong>{{ historyStore.nonFavoriteCount }}</strong> regular attempt(s). Starred attempts are kept safe unless you choose to delete everything.
+            {{ tf(m.recent.clearMixedDesc, { favCount: historyStore.favoriteCount, regCount: historyStore.nonFavoriteCount }) }}
           </template>
           <template v-else-if="historyStore.favoriteCount > 0">
-            All <strong>{{ historyStore.favoriteCount }}</strong> saved attempt(s) are starred. Deleting all will permanently remove your favorites from this browser.
+            {{ tf(m.recent.clearOnlyFavDesc, { favCount: historyStore.favoriteCount }) }}
           </template>
           <template v-else>
-            This will permanently delete all <strong>{{ historyStore.nonFavoriteCount }}</strong> completed attempt(s) from this browser.
+            {{ tf(m.recent.clearOnlyRegDesc, { regCount: historyStore.nonFavoriteCount }) }}
           </template>
           <template v-if="drafts.length > 0">
-            Your in-progress draft(s) will not be deleted.
+            {{ ' ' + m.recent.clearDraftsSafe }}
           </template>
         </DialogDescription>
       </DialogHeader>
@@ -777,7 +771,7 @@ const confirmDeleteFavorite = async () => {
             class="w-full bg-blue-600 hover:bg-blue-700 text-white"
             @click="handleClearNonFavorites"
           >
-            Clear Non-Favorites ({{ historyStore.nonFavoriteCount }})
+            {{ tf(m.recent.clearNonFavorites, { count: historyStore.nonFavoriteCount }) }}
           </Button>
           <Button
             type="button"
@@ -785,7 +779,7 @@ const confirmDeleteFavorite = async () => {
             class="w-full"
             @click="handleClearAll"
           >
-            Delete All (incl. Favorites)
+            {{ m.recent.deleteAllInclFav }}
           </Button>
           <Button
             type="button"
@@ -793,7 +787,7 @@ const confirmDeleteFavorite = async () => {
             class="w-full"
             @click="showClearDialog = false"
           >
-            Cancel
+            {{ m.common.cancel }}
           </Button>
         </template>
 
@@ -804,7 +798,7 @@ const confirmDeleteFavorite = async () => {
             class="w-full sm:w-auto"
             @click="showClearDialog = false"
           >
-            Cancel
+            {{ m.common.cancel }}
           </Button>
           <Button
             type="button"
@@ -812,7 +806,7 @@ const confirmDeleteFavorite = async () => {
             class="w-full sm:w-auto"
             @click="handleClearAll"
           >
-            Delete All ({{ entries.length }})
+            {{ tf(m.recent.deleteAll, { count: entries.length }) }}
           </Button>
         </template>
       </DialogFooter>
@@ -827,10 +821,10 @@ const confirmDeleteFavorite = async () => {
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <AlertTriangle class="h-5 w-5 text-amber-500 shrink-0" />
-          Delete Starred Attempt?
+          {{ m.recent.deleteFavTitle }}
         </DialogTitle>
         <DialogDescription>
-          <strong>{{ pendingDeleteFavorite?.config.title || 'Quiz' }}</strong> is starred as a favorite. Are you sure you want to permanently remove it from this browser?
+          {{ tf(m.recent.deleteFavDesc, { title: pendingDeleteFavorite?.config.title || m.common.quizDefault }) }}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter class="flex-col sm:flex-row gap-2 pt-2">
@@ -840,7 +834,7 @@ const confirmDeleteFavorite = async () => {
           class="w-full sm:w-auto"
           @click="pendingDeleteFavorite = null"
         >
-          Cancel
+          {{ m.common.cancel }}
         </Button>
         <Button
           type="button"
@@ -848,7 +842,7 @@ const confirmDeleteFavorite = async () => {
           class="w-full sm:w-auto"
           @click="confirmDeleteFavorite"
         >
-          Delete Attempt
+          {{ m.recent.deleteAttempt }}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -862,10 +856,10 @@ const confirmDeleteFavorite = async () => {
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <AlertTriangle class="h-5 w-5 text-amber-500 shrink-0" />
-          Discard In-Progress Test?
+          {{ m.recent.discardDraftTitle }}
         </DialogTitle>
         <DialogDescription>
-          You have answered <strong>{{ pendingDiscardDraft?.answeredCount }}</strong> question(s) in <strong>{{ pendingDiscardDraft?.config.title || 'Quiz' }}</strong>. Discarding will permanently remove this saved progress.
+          {{ tf(m.recent.discardDraftDesc, { count: pendingDiscardDraft?.answeredCount ?? 0, title: pendingDiscardDraft?.config.title || m.common.quizDefault }) }}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter class="flex-col sm:flex-row gap-2 pt-2">
@@ -875,7 +869,7 @@ const confirmDeleteFavorite = async () => {
           class="w-full sm:w-auto"
           @click="pendingDiscardDraft = null"
         >
-          Cancel
+          {{ m.common.cancel }}
         </Button>
         <Button
           type="button"
@@ -883,7 +877,7 @@ const confirmDeleteFavorite = async () => {
           class="w-full sm:w-auto"
           @click="confirmDiscardDraft"
         >
-          Discard Draft
+          {{ m.recent.discardDraft }}
         </Button>
       </DialogFooter>
     </DialogContent>

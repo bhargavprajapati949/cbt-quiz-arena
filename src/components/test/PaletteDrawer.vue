@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
 import { useCbtEngine } from '@/composables/useCbtEngine'
+import { useI18n } from '@/i18n'
 import { QuestionStatus } from '@/types'
 import { Button } from '@/components/ui/button'
 import {
@@ -18,6 +19,7 @@ const isSheetOpen = defineModel<boolean>('open', { default: false })
 
 const store = useTestSessionStore()
 const { goToQuestion } = useCbtEngine()
+const { m, tf } = useI18n()
 
 const statusColorMap: Record<string, string> = {
   [QuestionStatus.NOT_VISITED]: 'bg-white dark:bg-slate-700 border-gray-300 dark:border-slate-500 text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-600',
@@ -27,13 +29,13 @@ const statusColorMap: Record<string, string> = {
   [QuestionStatus.ANSWERED_AND_MARKED]: 'bg-purple-500 border-purple-600 text-white hover:bg-purple-600',
 }
 
-const statusLabelMap: Record<string, string> = {
-  [QuestionStatus.NOT_VISITED]: 'Not Visited',
-  [QuestionStatus.NOT_ANSWERED]: 'Not Answered',
-  [QuestionStatus.ANSWERED]: 'Answered',
-  [QuestionStatus.MARKED_FOR_REVIEW]: 'Marked for Review',
-  [QuestionStatus.ANSWERED_AND_MARKED]: 'Answered and Marked for Review (evaluated)',
-}
+const statusLabelMap = computed<Record<string, string>>(() => ({
+  [QuestionStatus.NOT_VISITED]: m.value.test.statusNotVisited,
+  [QuestionStatus.NOT_ANSWERED]: m.value.test.statusNotAnswered,
+  [QuestionStatus.ANSWERED]: m.value.test.statusAnswered,
+  [QuestionStatus.MARKED_FOR_REVIEW]: m.value.test.statusMarkedFull,
+  [QuestionStatus.ANSWERED_AND_MARKED]: m.value.test.statusAnsAndMarkedFull,
+}))
 
 const statusCounts = computed(() => {
   const counts = {
@@ -59,7 +61,10 @@ const statusCounts = computed(() => {
 
 const getButtonLabel = (index: number, qId: string | number): string => {
   const status = store.attempts[qId]?.status ?? QuestionStatus.NOT_VISITED
-  return `Question ${index + 1}: ${statusLabelMap[status] ?? 'Not Visited'}`
+  return tf(m.value.test.questionAria, {
+    num: index + 1,
+    status: statusLabelMap.value[status] ?? m.value.test.statusNotVisited,
+  })
 }
 
 const handleSheetOpenAutoFocus = (event: Event) => {
@@ -87,37 +92,37 @@ const openSubmitDialog = () => {
 
   <!-- Desktop Sidebar -->
   <aside
-    aria-label="Question Palette"
+    :aria-label="m.test.paletteTitle"
     class="no-print hidden lg:flex lg:flex-col lg:w-72 border-l bg-background overflow-hidden"
   >
     <div class="p-4 border-b shrink-0">
       <h2 class="text-sm font-semibold text-muted-foreground mb-3">
-        Question Palette
+        {{ m.test.paletteTitle }}
       </h2>
 
       <!-- Status Legend -->
       <div class="grid grid-cols-2 gap-1.5 text-xs">
         <div class="flex items-center gap-1.5">
           <span class="inline-block w-3 h-3 rounded-sm bg-white dark:bg-slate-700 border border-gray-300 dark:border-slate-500 shrink-0" />
-          Not Visited ({{ statusCounts.notVisited }})
+          {{ m.test.statusNotVisited }} ({{ statusCounts.notVisited }})
         </div>
         <div class="flex items-center gap-1.5">
           <span class="inline-block w-3 h-3 rounded-sm bg-red-500 shrink-0" />
-          Not Answered ({{ statusCounts.notAnswered }})
+          {{ m.test.statusNotAnswered }} ({{ statusCounts.notAnswered }})
         </div>
         <div class="flex items-center gap-1.5">
           <span class="inline-block w-3 h-3 rounded-sm bg-green-500 shrink-0" />
-          Answered ({{ statusCounts.answered }})
+          {{ m.test.statusAnswered }} ({{ statusCounts.answered }})
         </div>
         <div class="flex items-center gap-1.5">
           <span class="inline-block w-3 h-3 rounded-sm bg-purple-500 shrink-0" />
-          Marked ({{ statusCounts.markedForReview }})
+          {{ m.test.statusMarked }} ({{ statusCounts.markedForReview }})
         </div>
         <div class="col-span-2 flex items-center gap-1.5">
           <span class="relative inline-block w-3 h-3 rounded-sm bg-purple-500 shrink-0">
             <span class="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 bg-green-400 rounded-full" />
           </span>
-          Ans. &amp; Marked (evaluated) ({{ statusCounts.answeredAndMarked }})
+          {{ m.test.statusAnsAndMarked }} ({{ statusCounts.answeredAndMarked }})
         </div>
       </div>
     </div>
@@ -169,9 +174,9 @@ const openSubmitDialog = () => {
         @open-auto-focus="handleSheetOpenAutoFocus"
       >
         <SheetHeader>
-          <SheetTitle>Question Palette</SheetTitle>
+          <SheetTitle>{{ m.test.paletteTitle }}</SheetTitle>
           <SheetDescription class="text-xs text-muted-foreground">
-            Tap any question number to jump directly. Unsaved selections are discarded.
+            {{ m.test.paletteMobileDesc }}
           </SheetDescription>
         </SheetHeader>
         <div class="flex-1 overflow-y-auto mt-4">
@@ -179,25 +184,25 @@ const openSubmitDialog = () => {
           <div class="grid grid-cols-2 gap-1.5 text-xs mb-4">
             <div class="flex items-center gap-1.5">
               <span class="inline-block w-3 h-3 rounded-sm bg-white dark:bg-slate-700 border border-gray-300 dark:border-slate-500 shrink-0" />
-              Not Visited ({{ statusCounts.notVisited }})
+              {{ m.test.statusNotVisited }} ({{ statusCounts.notVisited }})
             </div>
             <div class="flex items-center gap-1.5">
               <span class="inline-block w-3 h-3 rounded-sm bg-red-500 shrink-0" />
-              Not Answered ({{ statusCounts.notAnswered }})
+              {{ m.test.statusNotAnswered }} ({{ statusCounts.notAnswered }})
             </div>
             <div class="flex items-center gap-1.5">
               <span class="inline-block w-3 h-3 rounded-sm bg-green-500 shrink-0" />
-              Answered ({{ statusCounts.answered }})
+              {{ m.test.statusAnswered }} ({{ statusCounts.answered }})
             </div>
             <div class="flex items-center gap-1.5">
               <span class="inline-block w-3 h-3 rounded-sm bg-purple-500 shrink-0" />
-              Marked ({{ statusCounts.markedForReview }})
+              {{ m.test.statusMarked }} ({{ statusCounts.markedForReview }})
             </div>
             <div class="col-span-2 flex items-center gap-1.5">
               <span class="relative inline-block w-3 h-3 rounded-sm bg-purple-500 shrink-0">
                 <span class="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 bg-green-400 rounded-full" />
               </span>
-              Ans. &amp; Marked (evaluated) ({{ statusCounts.answeredAndMarked }})
+              {{ m.test.statusAnsAndMarked }} ({{ statusCounts.answeredAndMarked }})
             </div>
           </div>
 

@@ -35,6 +35,7 @@ Install it directly from Chrome, Edge, or Safari to practice offline anytime.
   - Multiple Choice (2, 4, or N options), Subjective (`options: {}`), and optional `"Other"` custom response.
   - **Markdown**, **KaTeX math** (`$...$` and `$$...$$`), **Gujarati & full UTF-8**, and **inline `<svg>` diagrams** (Venn diagrams, geometry, mirror/paper folding) with a crisp light canvas in Dark Mode and automatic 2×2 option grids.
 - **Reading Comfort & Reliability:**
+  - **Multi-Language UI (`English`, `ગુજરાતી`, `हिन्दी`)** — Switch languages anytime from the header (or inside Test Instructions) while keeping official CBT action buttons in English and quiz content verbatim. Persists across reloads and offline HTML exports.
   - **Font Size toggle (`A-` / `A` / `A+`)** and **Dark Mode** persisted locally.
   - **Wall-clock countdown timer** (`endsAt` timestamp) that never drifts when tabs sleep or switch.
   - **Silent per-question time tracking** (`timeSpentSec`) stored for Result/AI review.

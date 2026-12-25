@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { normalizeQuizUrl } from '@/composables/useRemoteQuiz'
+import { useI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -20,6 +21,8 @@ const emit = defineEmits<{
   loadUrl: [url: string]
   dismissError: []
 }>()
+
+const { m } = useI18n()
 
 const shareCopied = ref<boolean>(false)
 const copyError = ref<string>('')
@@ -48,7 +51,7 @@ const copyShareLink = async () => {
       shareCopied.value = false
     }, 2000)
   } catch {
-    copyError.value = 'Clipboard unavailable. Please select and copy the link manually.'
+    copyError.value = m.value.home.linkInput.copyError
   }
 }
 </script>
@@ -60,7 +63,7 @@ const copyShareLink = async () => {
         for="quiz-link-input"
         class="mb-2 block text-sm"
       >
-        Quiz JSON URL
+        {{ m.home.linkInput.label }}
       </Label>
       <div class="flex flex-col sm:flex-row gap-2">
         <Input
@@ -86,7 +89,7 @@ const copyShareLink = async () => {
             v-else
             class="h-4 w-4"
           />
-          {{ isLoading ? 'Loading...' : 'Load Quiz' }}
+          {{ isLoading ? m.home.linkInput.loading : m.home.linkInput.loadQuiz }}
         </Button>
       </div>
 
@@ -95,7 +98,7 @@ const copyShareLink = async () => {
         class="mt-2 text-xs text-muted-foreground flex items-center gap-1.5"
       >
         <Info class="h-3.5 w-3.5 shrink-0" />
-        <span>Paste any public JSON link (or a GitHub file URL) to load it and generate a shareable direct test link.</span>
+        <span>{{ m.home.linkInput.emptyHint }}</span>
       </p>
 
       <p
@@ -103,7 +106,7 @@ const copyShareLink = async () => {
         class="mt-2 text-xs text-blue-700 dark:text-blue-300 flex items-start gap-1.5"
       >
         <Info class="h-3.5 w-3.5 shrink-0 mt-0.5" />
-        <span>GitHub page link detected — automatically converted to Raw JSON URL for loading &amp; sharing.</span>
+        <span>{{ m.home.linkInput.githubConvertedHint }}</span>
       </p>
     </div>
 
@@ -114,7 +117,7 @@ const copyShareLink = async () => {
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs font-medium text-muted-foreground">
-          Shareable direct test link (opens &amp; loads automatically):
+          {{ m.home.linkInput.shareLabel }}
         </span>
         <Button
           type="button"
@@ -131,7 +134,7 @@ const copyShareLink = async () => {
             v-else
             class="h-3.5 w-3.5"
           />
-          {{ shareCopied ? 'Copied!' : 'Copy Share Link' }}
+          {{ shareCopied ? m.common.copied : m.home.linkInput.copyShareLink }}
         </Button>
       </div>
       <p class="text-xs font-mono text-foreground/80 break-all bg-background rounded border px-2.5 py-1.5">
@@ -158,7 +161,7 @@ const copyShareLink = async () => {
         <button
           type="button"
           class="text-destructive/70 hover:text-destructive transition-colors"
-          aria-label="Dismiss error"
+          :aria-label="m.home.linkInput.dismissError"
           @click="emit('dismissError')"
         >
           <X class="h-4 w-4" />

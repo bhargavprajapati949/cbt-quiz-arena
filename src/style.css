@@ -60,6 +60,30 @@
   }
 }
 
+/* Indic script typography: offline-safe system font stacks and extra headroom for matras */
+:lang(gu) body {
+  font-family: "Noto Sans Gujarati", "Shruti", "Kohinoor Gujarati", ui-sans-serif, system-ui, sans-serif;
+}
+
+:lang(hi) body {
+  font-family: "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", ui-sans-serif, system-ui, sans-serif;
+}
+
+:lang(gu) .leading-none,
+:lang(hi) .leading-none {
+  line-height: 1.25;
+}
+
+:lang(gu) .leading-tight,
+:lang(hi) .leading-tight {
+  line-height: 1.4;
+}
+
+:lang(gu) .leading-snug,
+:lang(hi) .leading-snug {
+  line-height: 1.5;
+}
+
 /* Inline SVG & image diagram presentation (maintains crisp light canvas in dark mode) */
 .quiz-diagram {
   display: inline-flex;

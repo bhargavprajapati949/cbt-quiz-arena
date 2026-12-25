@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import { useI18n } from '@/i18n'
 import { renderRichText, renderRichInline, hasVisualOptions } from '@/lib/renderRichContent'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
@@ -13,6 +14,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useTestSessionStore()
+const { m, tf, pluralUnit } = useI18n()
 
 const currentQuestion = computed(() => {
   return store.questions[store.currentIndex] ?? null
@@ -58,7 +60,7 @@ const optionEntries = computed(() => {
   if (!currentQuestion.value) return []
   const entries = Object.entries(currentQuestion.value.options)
   if (entries.length > 0 && allowOtherOption.value) {
-    entries.push(['OTHER', 'Other (Write Answer)'])
+    entries.push(['OTHER', m.value.test.otherOptionLabel])
   }
   return entries
 })
@@ -103,13 +105,13 @@ const renderOptionText = (text: string): string => {
 }
 
 const getOptionAriaLabel = (key: string, value: string): string => {
-  if (key === 'OTHER') return 'Other (Write custom answer)'
+  if (key === 'OTHER') return m.value.test.otherOptionAria
   const stripped = value
-    .replace(/<svg[\s\S]*?<\/svg>/gi, ' [Diagram] ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ` ${m.value.test.diagramWord} `)
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-  return stripped ? `${key}. ${stripped}` : `Option ${key}`
+  return stripped ? `${key}. ${stripped}` : tf(m.value.test.optionAriaFallback, { key })
 }
 </script>
 
@@ -120,7 +122,11 @@ const getOptionAriaLabel = (key: string, value: string): string => {
   >
     <!-- Accessible page heading -->
     <h1 class="sr-only">
-      {{ store.config.title || 'Quiz' }} — Question {{ store.currentIndex + 1 }} of {{ store.questions.length }}
+      {{ tf(m.test.accessibleHeading, {
+        title: store.config.title || m.common.quizDefault,
+        current: store.currentIndex + 1,
+        total: store.questions.length,
+      }) }}
     </h1>
 
     <!-- Non-blocking overtime strip -->
@@ -130,7 +136,11 @@ const getOptionAriaLabel = (key: string, value: string): string => {
     >
       <Timer class="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
       <span>
-        <strong>Overtime mode</strong> — configured {{ store.config.duration }} min limit reached. Click <strong>End Test</strong> when done.
+        <strong>{{ m.test.overtimeBannerTitle }}</strong> —
+        {{ tf(m.test.overtimeBannerBody, {
+          duration: store.config.duration,
+          unit: pluralUnit(store.config.duration, m.common.minuteOne, m.common.minuteMany),
+        }) }}
       </span>
     </div>
 
@@ -142,7 +152,7 @@ const getOptionAriaLabel = (key: string, value: string): string => {
             Q{{ store.currentIndex + 1 }}
           </span>
           <span class="text-xs text-muted-foreground">
-            of {{ store.questions.length }}
+            {{ tf(m.test.ofTotal, { total: store.questions.length }) }}
           </span>
         </div>
 
@@ -152,11 +162,11 @@ const getOptionAriaLabel = (key: string, value: string): string => {
           variant="outline"
           size="sm"
           class="lg:hidden h-9 gap-1.5"
-          aria-label="Open Question Palette"
+          :aria-label="m.test.openPaletteAria"
           @click="emit('openPalette')"
         >
           <LayoutGrid class="h-4 w-4" />
-          <span class="text-xs font-medium">Palette ({{ store.currentIndex + 1 }}/{{ store.questions.length }})</span>
+          <span class="text-xs font-medium">{{ tf(m.test.paletteShort, { current: store.currentIndex + 1, total: store.questions.length }) }}</span>
         </Button>
       </div>
 
@@ -235,12 +245,12 @@ const getOptionAriaLabel = (key: string, value: string): string => {
         :for="`response-${currentQuestion.id}`"
         class="text-sm font-medium text-muted-foreground mb-2 block"
       >
-        {{ isSubjective ? 'Write your answer below:' : 'Enter your custom answer:' }}
+        {{ isSubjective ? m.test.subjectivePrompt : m.test.otherPrompt }}
       </Label>
       <Textarea
         :id="`response-${currentQuestion.id}`"
         v-model="textResponse"
-        :placeholder="isSubjective ? 'Type your answer here...' : 'Type your custom answer here...'"
+        :placeholder="isSubjective ? m.test.subjectivePlaceholder : m.test.otherPlaceholder"
         class="w-full h-32 resize-y"
         :class="fontScaleClass"
       />

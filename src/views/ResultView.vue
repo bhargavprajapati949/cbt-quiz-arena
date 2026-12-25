@@ -6,6 +6,7 @@ import { useQuizHistoryStore } from '@/stores/quizHistory'
 import { useCbtEngine } from '@/composables/useCbtEngine'
 import { buildQuestionReviews, getOutcomeCategory } from '@/lib/resultAnalytics'
 import { exportInteractiveHtml } from '@/lib/exportInteractiveHtml'
+import { useI18n } from '@/i18n'
 import ResultReport from '@/components/result/ResultReport.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,6 +23,7 @@ const store = useTestSessionStore()
 const historyStore = useQuizHistoryStore()
 const router = useRouter()
 const { initializeTest, discardTest } = useCbtEngine()
+const { locale, m } = useI18n()
 
 const isExportingHtml = ref(false)
 const exportError = ref<string | null>(null)
@@ -98,6 +100,7 @@ const handleDownloadHtml = async () => {
   exportError.value = null
   try {
     await exportInteractiveHtml({
+      locale: locale.value,
       isDarkMode: store.isDarkMode,
       timeRemainingSec: store.timeRemainingSec,
       overtimeSec: store.overtimeSec,
@@ -107,7 +110,7 @@ const handleDownloadHtml = async () => {
       attempts: store.attempts,
     })
   } catch (error) {
-    exportError.value = error instanceof Error ? error.message : 'Failed to export interactive HTML.'
+    exportError.value = error instanceof Error ? error.message : m.value.result.htmlExportError
   } finally {
     isExportingHtml.value = false
   }
@@ -153,14 +156,14 @@ const confirmExit = () => {
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <AlertTriangle class="h-5 w-5 text-amber-500 shrink-0" />
-          Exit to Home?
+          {{ m.result.exitTitle }}
         </DialogTitle>
         <DialogDescription>
           <template v-if="historyStore.lastSaveError">
-            This attempt could not be saved to browser history. Use <strong>Export Result</strong> (HTML, PDF, or Text Summary) before exiting if you want to keep a copy.
+            {{ m.result.exitDescError }}
           </template>
           <template v-else>
-            This attempt is saved in <strong>Recent Attempts</strong> on the home page so you can view or retake it later. You can also use <strong>Export Result</strong> to keep an offline file.
+            {{ m.result.exitDescSaved }}
           </template>
         </DialogDescription>
       </DialogHeader>
@@ -171,7 +174,7 @@ const confirmExit = () => {
           class="w-full sm:w-auto"
           @click="showExitDialog = false"
         >
-          Stay on Results
+          {{ m.result.stayOnResults }}
         </Button>
         <Button
           type="button"
@@ -179,7 +182,7 @@ const confirmExit = () => {
           @click="confirmExit"
         >
           <Home class="h-4 w-4" />
-          Exit to Home
+          {{ m.result.exitToHome }}
         </Button>
       </DialogFooter>
     </DialogContent>

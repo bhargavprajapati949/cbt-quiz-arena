@@ -16,8 +16,8 @@ export interface LoadedQuizPayload {
 
 export interface QuizInputMethod {
   id: QuizInputMethodId
-  label: string
-  description: string
+  labelKey: 'fileLabel' | 'linkLabel' | 'jsonLabel'
+  descKey: 'fileDesc' | 'linkDesc' | 'jsonDesc'
   icon: Component
   component: Component
 }
@@ -25,22 +25,22 @@ export interface QuizInputMethod {
 export const QUIZ_INPUT_METHODS: QuizInputMethod[] = [
   {
     id: 'file',
-    label: 'Upload File',
-    description: 'Drag and drop your JSON quiz file or click to browse.',
+    labelKey: 'fileLabel',
+    descKey: 'fileDesc',
     icon: Upload,
     component: FileQuizInput,
   },
   {
     id: 'link',
-    label: 'From Link',
-    description: 'Paste a public JSON quiz URL to load it or generate a shareable link.',
+    labelKey: 'linkLabel',
+    descKey: 'linkDesc',
     icon: Link,
     component: LinkQuizInput,
   },
   {
     id: 'json',
-    label: 'Paste JSON',
-    description: 'Paste AI-generated or raw quiz JSON directly — validates automatically.',
+    labelKey: 'jsonLabel',
+    descKey: 'jsonDesc',
     icon: Code,
     component: JsonQuizInput,
   },

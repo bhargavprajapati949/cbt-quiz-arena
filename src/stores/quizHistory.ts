@@ -14,6 +14,7 @@ import {
   type SessionConfig,
 } from '@/types'
 import { computeScoringResult, type MarkingConfig } from '@/lib/resultAnalytics'
+import { activeMessages } from '@/i18n'
 import {
   IDB_STORES,
   isIdbQuotaError,
@@ -142,8 +143,7 @@ export const createAttemptId = (): string => {
   return `attempt_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
 }
 
-const UNAVAILABLE_DB_MESSAGE =
-  'Browser storage database is unavailable, so attempts cannot persist after closing this tab. Use Export Result (HTML, PDF, or Text Summary) to keep a copy.'
+const unavailableDbMessage = () => activeMessages.value.errors.dbUnavailable
 
 const normalizeEntryMeta = (raw: HistoryEntryMeta): HistoryEntryMeta => ({
   ...raw,
@@ -214,7 +214,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
   const loadMetaFromDb = async (): Promise<void> => {
     if (!isIndexedDbAvailable()) {
       storageAvailable.value = false
-      lastSaveError.value = UNAVAILABLE_DB_MESSAGE
+      lastSaveError.value = unavailableDbMessage()
       isHydrated.value = true
       return
     }
@@ -270,7 +270,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     } catch (error) {
       console.warn('Failed to read history metadata from IndexedDB:', error)
       storageAvailable.value = false
-      lastSaveError.value = UNAVAILABLE_DB_MESSAGE
+      lastSaveError.value = unavailableDbMessage()
       isHydrated.value = true
     }
   }
@@ -306,8 +306,8 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         typeof input.overtimeSec === 'number' && input.overtimeSec > 0 ? input.overtimeSec : 0
 
       if (!storageAvailable.value) {
-        lastSaveError.value = UNAVAILABLE_DB_MESSAGE
-        return { saved: false, prunedCount: 0, error: UNAVAILABLE_DB_MESSAGE }
+        lastSaveError.value = unavailableDbMessage()
+        return { saved: false, prunedCount: 0, error: unavailableDbMessage() }
       }
 
       const idsToDelete = new Set<string>()
@@ -390,7 +390,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
           return { saved: true, prunedCount }
         } catch (error) {
           if (!isIdbQuotaError(error)) {
-            const message = 'Unable to save test history in browser storage.'
+            const message = activeMessages.value.errors.dbSaveAttemptError
             lastSaveError.value = message
             return { saved: false, prunedCount, error: message }
           }
@@ -399,8 +399,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
           const excluded = new Set<string>([input.id, ...idsToDelete])
           const oldestId = findOldestNonFavoriteId(entries.value, excluded)
           if (!oldestId) {
-            const message =
-              'Browser storage is full, so this attempt could not be saved to Recent Attempts. Delete older attempts or export HTML to keep a copy.'
+            const message = activeMessages.value.errors.dbSaveAttemptFull
             lastSaveError.value = message
             return { saved: false, prunedCount, error: message }
           }
@@ -449,8 +448,8 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
       }
 
       if (!storageAvailable.value) {
-        lastSaveError.value = UNAVAILABLE_DB_MESSAGE
-        return { saved: false, prunedCount: 0, error: UNAVAILABLE_DB_MESSAGE }
+        lastSaveError.value = unavailableDbMessage()
+        return { saved: false, prunedCount: 0, error: unavailableDbMessage() }
       }
 
       const idsToDelete = new Set<string>()
@@ -500,7 +499,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
           return { saved: true, prunedCount }
         } catch (error) {
           if (!isIdbQuotaError(error)) {
-            const message = 'Unable to save in-progress test in browser storage.'
+            const message = activeMessages.value.errors.dbSaveDraftError
             lastSaveError.value = message
             return { saved: false, prunedCount, error: message }
           }
@@ -508,8 +507,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
           const excluded = new Set<string>([input.id, ...idsToDelete])
           const oldestId = findOldestDraftId(drafts.value, excluded)
           if (!oldestId) {
-            const message =
-              'Browser storage is full, so this test could not be saved for later. Delete older saved attempts or finish this test now.'
+            const message = activeMessages.value.errors.dbSaveDraftFull
             lastSaveError.value = message
             return { saved: false, prunedCount, error: message }
           }
@@ -596,7 +594,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         lastSaveError.value = null
       } catch (error) {
         console.warn(`Failed to delete draft "${id}":`, error)
-        lastSaveError.value = 'Unable to delete saved draft from browser storage.'
+        lastSaveError.value = activeMessages.value.errors.dbDeleteDraftError
       }
     })
   }
@@ -610,7 +608,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
     return withWriteLock(async () => {
       await ensureHydrated()
       if (!storageAvailable.value) {
-        return { saved: false, prunedCount: 0, error: UNAVAILABLE_DB_MESSAGE }
+        return { saved: false, prunedCount: 0, error: unavailableDbMessage() }
       }
       const clonedAttempts = cloneValue(attempts)
       const clonedQuestions = cloneValue(questions)
@@ -658,7 +656,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         return { saved: true, prunedCount: 0 }
       } catch (error) {
         console.warn(`Failed to update manual scores for attempt "${id}":`, error)
-        const message = 'Unable to save updated grades in browser storage.'
+        const message = activeMessages.value.errors.dbUpdateGradeError
         lastSaveError.value = message
         return { saved: false, prunedCount: 0, error: message }
       }
@@ -697,7 +695,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         lastSaveError.value = null
       } catch (error) {
         console.warn(`Failed to toggle favorite for attempt "${id}":`, error)
-        lastSaveError.value = 'Unable to update favorite status in browser storage.'
+        lastSaveError.value = activeMessages.value.errors.dbToggleFavError
       }
     })
   }
@@ -719,7 +717,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         lastSaveError.value = null
       } catch (error) {
         console.warn(`Failed to delete attempt "${id}":`, error)
-        lastSaveError.value = 'Unable to delete attempt from browser storage.'
+        lastSaveError.value = activeMessages.value.errors.dbDeleteAttemptError
       }
     })
   }
@@ -754,7 +752,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         lastSaveError.value = null
       } catch (error) {
         console.warn('Failed to clear non-favorite attempts:', error)
-        lastSaveError.value = 'Unable to clear attempts from browser storage.'
+        lastSaveError.value = activeMessages.value.errors.dbClearError
       }
     })
   }
@@ -776,7 +774,7 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
         lastSaveError.value = null
       } catch (error) {
         console.warn('Failed to clear all attempts:', error)
-        lastSaveError.value = 'Unable to clear attempts from browser storage.'
+        lastSaveError.value = activeMessages.value.errors.dbClearError
       }
     })
   }

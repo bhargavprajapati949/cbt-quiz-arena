@@ -1,8 +1,8 @@
+import { watch } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
 import { useTestSessionStore } from '../stores/testSession'
-
-const DEFAULT_TITLE = 'CBT Quiz Arena — Free Online CBT Exam Simulator'
+import { activeMessages, currentLocale, tf } from '../i18n'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -25,6 +25,22 @@ const router = createRouter({
   ]
 })
 
+const syncDocumentTitle = (routeName: unknown) => {
+  const store = useTestSessionStore()
+  const quizTitle = store.config.title?.trim() || activeMessages.value.common.quizDefault
+  switch (routeName) {
+    case 'test':
+      document.title = tf(activeMessages.value.titles.test, { title: quizTitle })
+      break
+    case 'result':
+      document.title = tf(activeMessages.value.titles.result, { title: quizTitle })
+      break
+    default:
+      document.title = activeMessages.value.titles.home
+      break
+  }
+}
+
 router.beforeEach((to) => {
   const store = useTestSessionStore()
   if (to.name === 'result') {
@@ -40,21 +56,11 @@ router.beforeEach((to) => {
 })
 
 router.afterEach((to) => {
-  const store = useTestSessionStore()
-  const quizTitle = store.config.title?.trim()
-  switch (to.name) {
-    case 'test':
-      document.title = quizTitle ? `${quizTitle} — CBT Quiz Arena` : 'Quiz — CBT Quiz Arena'
-      break
-    case 'result':
-      document.title = quizTitle
-        ? `${quizTitle} - Result | CBT Quiz Arena`
-        : 'Quiz - Result | CBT Quiz Arena'
-      break
-    default:
-      document.title = DEFAULT_TITLE
-      break
-  }
+  syncDocumentTitle(to.name)
+})
+
+watch(currentLocale, () => {
+  syncDocumentTitle(router.currentRoute.value.name)
 })
 
 export default router

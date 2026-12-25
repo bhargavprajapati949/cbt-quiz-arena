@@ -2,7 +2,10 @@
 import { ref } from 'vue'
 import { Upload, AlertTriangle } from 'lucide-vue-next'
 import { parseJsonSyntax, validateQuizSchema } from '@/lib/quizValidator'
+import { useI18n } from '@/i18n'
 import type { LoadedQuizPayload } from './quizInputMethods'
+
+const { m } = useI18n()
 
 const emit = defineEmits<{
   loaded: [payload: LoadedQuizPayload]
@@ -15,7 +18,7 @@ const isDragging = ref<boolean>(false)
 const processFile = (file: File) => {
   fileError.value = ''
   if (!file.name.toLowerCase().endsWith('.json')) {
-    fileError.value = 'Please upload a valid .json file.'
+    fileError.value = m.value.home.fileInput.invalidExt
     return
   }
 
@@ -76,17 +79,17 @@ const handleDrop = (event: DragEvent) => {
         name="quiz-file"
         type="file"
         accept=".json"
-        aria-label="Upload quiz JSON file"
+        :aria-label="m.home.fileInput.uploadAria"
         class="hidden"
         @change="handleFileInput"
       >
       <Upload class="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
       <p class="text-sm text-muted-foreground">
-        <span class="font-semibold text-foreground">Click to upload</span>
-        or drag and drop
+        <span class="font-semibold text-foreground">{{ m.home.fileInput.clickToUpload }}</span>
+        {{ m.home.fileInput.dragAndDrop }}
       </p>
       <p class="text-xs text-muted-foreground mt-1">
-        JSON files only
+        {{ m.home.fileInput.jsonOnly }}
       </p>
     </div>
 

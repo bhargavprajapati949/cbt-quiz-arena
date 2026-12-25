@@ -1,3 +1,5 @@
+import type { LocaleCode } from '@/i18n/types'
+
 // 1. Raw JSON Input Schema
 export interface RawQuestion {
   id: number | string;
@@ -73,6 +75,7 @@ export interface SessionState {
 export interface ExportedResultPayload {
   version: 1;
   exportedAt: string;
+  locale?: LocaleCode;
   isDarkMode: boolean;
   timeRemainingSec?: number;
   overtimeSec?: number;

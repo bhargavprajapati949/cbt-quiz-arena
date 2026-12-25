@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import { useI18n } from '@/i18n'
 import { formatMark, resolveMarkingScheme } from '@/lib/resultAnalytics'
+import LanguageSwitcher from '@/components/layout/LanguageSwitcher.vue'
 import {
   Dialog,
   DialogContent,
@@ -24,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useTestSessionStore()
+const { m, tf, pluralUnit } = useI18n()
 
 const markingScheme = computed(() => resolveMarkingScheme(store.config))
 
@@ -52,13 +55,16 @@ const handleAction = () => {
     @update:open="handleOpenChange"
   >
     <DialogContent class="sm:max-w-2xl max-w-[calc(100vw-2rem)] max-h-[85vh] flex flex-col rounded-lg">
-      <DialogHeader>
-        <DialogTitle class="flex items-center gap-2 text-lg">
-          <Info class="h-5 w-5 text-primary shrink-0" />
-          Test Instructions
-        </DialogTitle>
+      <DialogHeader class="pr-6">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <DialogTitle class="flex items-center gap-2 text-lg">
+            <Info class="h-5 w-5 text-primary shrink-0" />
+            {{ m.test.instructions.title }}
+          </DialogTitle>
+          <LanguageSwitcher compact />
+        </div>
         <DialogDescription>
-          Please read these instructions carefully before {{ isInitial ? 'starting' : 'continuing' }} the test.
+          {{ isInitial ? m.test.instructions.subtitleInitial : m.test.instructions.subtitleLater }}
         </DialogDescription>
       </DialogHeader>
 
@@ -66,27 +72,37 @@ const handleAction = () => {
         <!-- General -->
         <section class="space-y-1.5">
           <h3 class="font-semibold text-sm text-foreground">
-            General Instructions
+            {{ m.test.instructions.generalHeading }}
           </h3>
           <ol class="list-decimal list-inside space-y-1 text-muted-foreground leading-relaxed">
             <li>
-              Total duration of this test is <strong class="text-foreground">{{ store.config.duration }} {{ store.config.duration === 1 ? 'minute' : 'minutes' }}</strong> ({{ store.questions.length }} {{ store.questions.length === 1 ? 'question' : 'questions' }}).
+              {{ tf(m.test.instructions.durationRule, {
+                duration: store.config.duration,
+                durationUnit: pluralUnit(store.config.duration, m.common.minuteOne, m.common.minuteMany),
+                count: store.questions.length,
+                questionUnit: pluralUnit(store.questions.length, m.common.questionOne, m.common.questionMany),
+              }) }}
             </li>
             <li>
               <template v-if="store.config.strictExamClock">
-                The countdown timer in the top bar shows the remaining time. When it reaches <strong class="text-foreground">00:00:00</strong>, your test will be submitted automatically. Closing the tab or choosing Resume Later does <strong class="text-foreground">not</strong> pause the timer.
+                {{ m.test.instructions.timerStrict }}
               </template>
               <template v-else>
-                The countdown timer in the top bar shows the remaining time. When it reaches <strong class="text-foreground">00:00:00</strong>, you can choose to <strong class="text-foreground">Submit Test</strong> or <strong class="text-foreground">Continue in Overtime</strong>. Closing the tab or choosing Resume Later pauses your timer.
+                {{ m.test.instructions.timerFlexible }}
               </template>
-              <span v-if="isInitial"> The timer starts only after you click <strong>I Understand — Begin Test</strong>.</span>
+              <span v-if="isInitial">{{ ' ' + m.test.instructions.timerStartNote }}</span>
             </li>
             <li>
               <template v-if="markingScheme.negativePenalty > 0">
-                Marking scheme: <strong class="text-green-600 dark:text-green-400">+{{ formatMark(markingScheme.marksPerQuestion) }}</strong> for each correct MCQ, <strong class="text-red-600 dark:text-red-400">-{{ formatMark(markingScheme.negativePenalty) }}</strong> for each incorrect MCQ, and <strong class="text-foreground">0</strong> for unattempted questions.
+                {{ tf(m.test.instructions.markingWithNeg, {
+                  marks: formatMark(markingScheme.marksPerQuestion),
+                  neg: formatMark(markingScheme.negativePenalty),
+                }) }}
               </template>
               <template v-else>
-                Marking scheme: <strong class="text-green-600 dark:text-green-400">+{{ formatMark(markingScheme.marksPerQuestion) }}</strong> for each correct MCQ. <strong class="text-foreground">No negative marking</strong> for incorrect or unattempted questions.
+                {{ tf(m.test.instructions.markingNoNeg, {
+                  marks: formatMark(markingScheme.marksPerQuestion),
+                }) }}
               </template>
             </li>
           </ol>
@@ -95,17 +111,17 @@ const handleAction = () => {
         <!-- Palette Symbols Table -->
         <section class="space-y-2">
           <h3 class="font-semibold text-sm text-foreground">
-            Question Palette Symbols
+            {{ m.test.instructions.symbolsHeading }}
           </h3>
           <div class="overflow-x-auto rounded-lg border">
             <table class="w-full text-xs sm:text-sm">
               <thead class="bg-muted/60">
                 <tr class="border-b text-left">
                   <th class="px-3 py-2 font-medium w-16">
-                    Symbol
+                    {{ m.test.instructions.colSymbol }}
                   </th>
                   <th class="px-3 py-2 font-medium">
-                    Meaning
+                    {{ m.test.instructions.colMeaning }}
                   </th>
                 </tr>
               </thead>
@@ -117,7 +133,7 @@ const handleAction = () => {
                     </span>
                   </td>
                   <td class="px-3 py-2 text-muted-foreground">
-                    You have <strong class="text-foreground">not visited</strong> the question yet.
+                    {{ m.test.instructions.sym1 }}
                   </td>
                 </tr>
                 <tr>
@@ -127,7 +143,7 @@ const handleAction = () => {
                     </span>
                   </td>
                   <td class="px-3 py-2 text-muted-foreground">
-                    You have <strong class="text-foreground">not answered</strong> the question.
+                    {{ m.test.instructions.sym2 }}
                   </td>
                 </tr>
                 <tr>
@@ -137,7 +153,7 @@ const handleAction = () => {
                     </span>
                   </td>
                   <td class="px-3 py-2 text-muted-foreground">
-                    You have <strong class="text-foreground">answered</strong> the question.
+                    {{ m.test.instructions.sym3 }}
                   </td>
                 </tr>
                 <tr>
@@ -147,7 +163,7 @@ const handleAction = () => {
                     </span>
                   </td>
                   <td class="px-3 py-2 text-muted-foreground">
-                    You have <strong class="text-foreground">not answered</strong>, but marked the question for review.
+                    {{ m.test.instructions.sym4 }}
                   </td>
                 </tr>
                 <tr>
@@ -158,7 +174,7 @@ const handleAction = () => {
                     </span>
                   </td>
                   <td class="px-3 py-2 text-muted-foreground">
-                    You have <strong class="text-foreground">answered and marked for review</strong>. This answer <strong class="text-foreground">will be considered for evaluation</strong>.
+                    {{ m.test.instructions.sym5 }}
                   </td>
                 </tr>
               </tbody>
@@ -169,20 +185,14 @@ const handleAction = () => {
         <!-- Answering Steps -->
         <section class="space-y-1.5">
           <h3 class="font-semibold text-sm text-foreground">
-            Navigating &amp; Answering Questions
+            {{ m.test.instructions.navHeading }}
           </h3>
           <ol class="list-decimal list-inside space-y-1 text-muted-foreground leading-relaxed">
-            <li>
-              Click an option to select your answer. To remove it, click <strong class="text-foreground">Clear Response</strong>.
-            </li>
-            <li>
-              Click <strong class="text-foreground">Save &amp; Next</strong> to save your answer and move forward (on the last question, it opens the submit summary).
-            </li>
-            <li>
-              Click <strong class="text-foreground">Mark for Review &amp; Next</strong> to flag a question for later review. If an option is selected, your answer <strong class="text-foreground">is saved and will be evaluated</strong>; if unanswered, it is flagged without an answer.
-            </li>
-            <li class="text-amber-700 dark:text-amber-300">
-              <strong>Important:</strong> Clicking <strong>Previous</strong> or jumping to another question in the Question Palette <strong>without</strong> clicking Save &amp; Next or Mark for Review &amp; Next will discard any unsaved selection on the current question (matching official CBT exam behavior).
+            <li>{{ m.test.instructions.nav1 }}</li>
+            <li>{{ m.test.instructions.nav2 }}</li>
+            <li>{{ m.test.instructions.nav3 }}</li>
+            <li class="text-amber-700 dark:text-amber-300 font-medium">
+              {{ m.test.instructions.navWarning }}
             </li>
           </ol>
         </section>
@@ -193,15 +203,15 @@ const handleAction = () => {
           class="rounded-lg border bg-muted/40 p-3 space-y-1.5"
         >
           <h3 class="font-semibold text-sm text-foreground">
-            Keyboard Shortcuts (Enabled)
+            {{ m.test.instructions.shortcutsHeading }}
           </h3>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-muted-foreground">
-            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">A–D</kbd> / <kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">1–4</kbd> Select option</span>
-            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">Enter</kbd> Save &amp; Next</span>
-            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">←</kbd> Previous</span>
-            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">M</kbd> Mark &amp; Next</span>
-            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">C</kbd> Clear Response</span>
-            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">?</kbd> Instructions</span>
+            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">A–D</kbd> / <kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">1–4</kbd> {{ m.test.instructions.scSelect }}</span>
+            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">Enter</kbd> {{ m.test.instructions.scSaveNext }}</span>
+            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">←</kbd> {{ m.test.instructions.scPrev }}</span>
+            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">M</kbd> {{ m.test.instructions.scMark }}</span>
+            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">C</kbd> {{ m.test.instructions.scClear }}</span>
+            <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">?</kbd> {{ m.test.instructions.scInstructions }}</span>
           </div>
         </section>
       </div>
@@ -215,7 +225,7 @@ const handleAction = () => {
             v-if="isInitial"
             class="h-4 w-4"
           />
-          {{ isInitial ? 'I Understand — Begin Test' : 'Close Instructions' }}
+          {{ isInitial ? m.test.instructions.beginBtn : m.test.instructions.closeBtn }}
         </Button>
       </DialogFooter>
     </DialogContent>
