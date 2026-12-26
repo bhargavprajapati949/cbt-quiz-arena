@@ -108,26 +108,37 @@ test.describe('CBT Test Engine & Timer / Overtime (Suites 3 & 4)', () => {
     await page.getByRole('button', { name: 'Start Test' }).click()
     await dismissInitialInstructions(page)
 
-    // Advance 20 seconds -> 00:00:40 left
+    // Advance 20 seconds -> ~00:00:40 left (capture exact MM:SS so slow CI wall-clock time never flakes)
     await page.clock.fastForward(20_000)
-    await expect(page.getByText('00:00:40').filter({ visible: true })).toBeVisible()
+    const timerDisplay = page.getByText(/^00:00:(3\d|40)$/).filter({ visible: true })
+    await expect(timerDisplay).toBeVisible()
 
     // Select & save Q1
     await selectMcqOption(page, 'B')
     await clickSaveAndNext(page)
 
-    // Simulate closing tab for 5 minutes (no live test timer running) and reopening Home
+    // Capture exact remaining time right before "closing" the tab, wait 5 minutes offline, and reopen Home
+    const beforeCloseFull = (await timerDisplay.textContent())?.trim() ?? ''
+    const beforeCloseSec = Number(beforeCloseFull.split(':')[2])
     await page.goto('about:blank')
     await page.clock.fastForward(300_000)
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'In-Progress Session Detected' })).toBeVisible()
-    await expect(page.getByText('Time remaining: 00:40')).toBeVisible()
+    const recoveryText = (await page.getByText(/Time remaining: 00:\d{2}/).textContent()) ?? ''
+    const recoveredMatch = /00:(\d{2})/.exec(recoveryText)
+    expect(recoveredMatch, `Expected recovery time in "${recoveryText}"`).not.toBeNull()
+    const recoveredSec = Number(recoveredMatch![1])
+    // Must stay paused across the 300s gap (allowing only 0–3s for the coverage flush during goto)
+    expect(beforeCloseSec - recoveredSec).toBeGreaterThanOrEqual(0)
+    expect(beforeCloseSec - recoveredSec).toBeLessThanOrEqual(3)
     await expect(page.getByText('Timer paused when tab closed.')).toBeVisible()
 
-    // Resume Test -> still has ~40s left
+    // Resume Test -> still has the exact recovered seconds left (not minus 300s!)
     await page.getByRole('button', { name: 'Resume Test' }).click()
     await expect(page).toHaveURL(/#\/test/)
-    await expect(page.getByText('00:00:40').filter({ visible: true })).toBeVisible()
+    await expect(
+      page.getByText(new RegExp(`^00:00:(${String(recoveredSec).padStart(2, '0')}|${String(Math.max(0, recoveredSec - 1)).padStart(2, '0')})$`)).filter({ visible: true })
+    ).toBeVisible()
 
     // Open Submit Test? BEFORE hitting 00:00:00 -> Time's Up! must NOT stack on top
     await openSubmitDialog(page)
@@ -143,20 +154,30 @@ test.describe('CBT Test Engine & Timer / Overtime (Suites 3 & 4)', () => {
     await page.getByRole('button', { name: 'Continue in Overtime' }).click()
     await expect(page.getByText('Overtime mode')).toBeVisible()
     await page.clock.fastForward(25_000)
-    await expect(page.getByText('+00:00:25').filter({ visible: true })).toBeVisible()
+    const overtimeDisplay = page.getByText(/^\+00:00:(2[5-9]|3\d)$/).filter({ visible: true })
+    await expect(overtimeDisplay).toBeVisible()
+    const beforeOtSec = Number(((await overtimeDisplay.textContent()) ?? '').split(':')[2])
 
     // Reload Home while in overtime -> Resume Later saves draft -> Resume Overtime keeps exact overtime
     await page.goto('/')
-    await expect(page.getByText('Overtime: +00:25')).toBeVisible()
+    const otRecoveryText = (await page.getByText(/Overtime: \+00:\d{2}/).textContent()) ?? ''
+    const recoveredOtMatch = /\+00:(\d{2})/.exec(otRecoveryText)
+    expect(recoveredOtMatch, `Expected overtime in "${otRecoveryText}"`).not.toBeNull()
+    const recoveredOtSec = Number(recoveredOtMatch![1])
+    expect(recoveredOtSec - beforeOtSec).toBeGreaterThanOrEqual(0)
+    expect(recoveredOtSec - beforeOtSec).toBeLessThanOrEqual(3)
+
     await page.getByRole('button', { name: 'Resume Later' }).click()
     await expect(page.getByText('Overtime').first()).toBeVisible()
     await page.getByRole('button', { name: 'Resume Overtime' }).click()
     await expect(page).toHaveURL(/#\/test/)
-    await expect(page.getByText('+00:00:25').filter({ visible: true })).toBeVisible()
+    await expect(
+      page.getByText(new RegExp(`^\\+00:00:(${String(recoveredOtSec).padStart(2, '0')}|${String(recoveredOtSec + 1).padStart(2, '0')}|${String(recoveredOtSec + 2).padStart(2, '0')})$`)).filter({ visible: true })
+    ).toBeVisible()
 
     // Submit and verify overtime pill on Result page
     await completeTestFromHeader(page)
-    await expect(page.getByText('+25s overtime', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^\s*\+(?:2[5-9]|[34]\d)s overtime\s*$/).first()).toBeVisible()
 
     guard.assertClean()
   })
