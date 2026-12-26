@@ -1,13 +1,14 @@
 import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import StandaloneApp from './StandaloneApp.vue'
-import { useTestSessionStore } from '@/stores/testSession'
+import { disablePreferencePersistence, useTestSessionStore } from '@/stores/testSession'
 import { activeMessages, currentLocale, disableLocalePersistence, isSupportedLocale, setLocale, tf } from '@/i18n'
 import type { ExportedResultPayload } from '@/types'
 import '@/style.css'
 
 // Standalone offline HTML files must never overwrite live app localStorage preferences.
 disableLocalePersistence()
+disablePreferencePersistence()
 
 // Capture the pristine pre-mount HTML before Pinia/Vue mutates the DOM, so
 // standalone re-export produces a clean offline file with updated manual grades.

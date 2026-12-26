@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint'
 
 export default [
   {
-    ignores: ['dist/**', 'public/result-template.html'],
+    ignores: ['dist/**', 'public/result-template.html', 'playwright-report/**', 'test-results/**', 'coverage/**'],
   },
   ...tseslint.configs.recommended,
   ...pluginVue.configs['flat/recommended'],

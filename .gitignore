@@ -11,6 +11,9 @@ node_modules
 dist
 dist-ssr
 public/result-template.html
+playwright-report
+test-results
+coverage
 *.local
 
 # Editor directories and files

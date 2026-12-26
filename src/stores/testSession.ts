@@ -4,6 +4,13 @@ import 'pinia-plugin-persistedstate';
 import type { RawQuestion, AttemptRecord, SessionConfig, FontScale } from '../types';
 import { QuestionStatus } from '../types';
 
+let preferencePersistenceEnabled = true;
+
+// Standalone offline HTML files must never read or overwrite live app localStorage preferences.
+export const disablePreferencePersistence = (): void => {
+  preferencePersistenceEnabled = false;
+};
+
 const safeStorageGet = (key: string): string | null => {
   try {
     return localStorage.getItem(key);
@@ -63,14 +70,14 @@ export const useTestSessionStore = defineStore('testSession', () => {
   const overtimeAccepted = ref<boolean>(false);
 
   // Dark mode – persisted and synced to <html class="dark">
-  const savedTheme = safeStorageGet('theme');
+  const savedTheme = preferencePersistenceEnabled ? safeStorageGet('theme') : null;
   const isDarkMode = ref<boolean>(
     savedTheme === 'dark' ||
     (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
   );
 
   // Font scale preference – persisted safely across sessions
-  const savedFontScale = safeStorageGet('fontScale');
+  const savedFontScale = preferencePersistenceEnabled ? safeStorageGet('fontScale') : null;
   const fontScale = ref<FontScale>(
     savedFontScale === 'sm' || savedFontScale === 'lg' ? savedFontScale : 'md'
   );
@@ -83,13 +90,17 @@ export const useTestSessionStore = defineStore('testSession', () => {
   // Sync dark class to document root whenever isDarkMode changes
   watch(isDarkMode, (val) => {
     document.documentElement.classList.toggle('dark', val);
-    safeStorageSet('theme', val ? 'dark' : 'light');
+    if (preferencePersistenceEnabled) {
+      safeStorageSet('theme', val ? 'dark' : 'light');
+    }
   }, { immediate: true });
 
-  // Sync font scale preference
+  // Sync font scale preference (skip writing on initial boot unless changed, and never in standalone)
   watch(fontScale, (val) => {
-    safeStorageSet('fontScale', val);
-  }, { immediate: true });
+    if (preferencePersistenceEnabled) {
+      safeStorageSet('fontScale', val);
+    }
+  });
 
   // Session stats – mutually exclusive counts that always sum to questions.length
   const sessionStats = computed(() => {

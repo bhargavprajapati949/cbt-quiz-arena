@@ -1,0 +1,101 @@
+name: Tests & Coverage
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-coverage:
+    name: Unit & E2E Tests with Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Lint
+        run: npx eslint .
+
+      - name: Run unit tests with coverage
+        run: npm run test:unit:coverage
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E integration tests with coverage
+        run: npm run test:e2e:coverage
+
+      - name: Publish coverage summary to run page
+        if: always()
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const readTotal = (file) => {
+              if (!fs.existsSync(file)) return null;
+              return JSON.parse(fs.readFileSync(file, "utf8")).total;
+            };
+            const unit = readTotal("coverage/unit/coverage-summary.json");
+            const e2e = readTotal("coverage/e2e/coverage-summary.json");
+            const row = (label, t) => t
+              ? `| ${label} | ${t.lines.pct}% (${t.lines.covered}/${t.lines.total}) | ${t.statements.pct}% (${t.statements.covered}/${t.statements.total}) | ${t.functions.pct}% (${t.functions.covered}/${t.functions.total}) | ${t.branches.pct}% (${t.branches.covered}/${t.branches.total}) |`
+              : `| ${label} | N/A | N/A | N/A | N/A |`;
+            const md = [
+              "## Test Coverage Summary",
+              "",
+              "| Suite | Lines | Statements | Functions | Branches |",
+              "| :--- | :---: | :---: | :---: | :---: |",
+              row("Unit (Vitest)", unit),
+              row("E2E Integration (Playwright)", e2e),
+              "",
+              "Download full HTML/LCOV reports from the **Artifacts** section below.",
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+          '
+
+      - name: Upload unit coverage report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-coverage-report
+          path: coverage/unit
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload E2E coverage report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-coverage-report
+          path: coverage/e2e
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload Playwright HTML report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
