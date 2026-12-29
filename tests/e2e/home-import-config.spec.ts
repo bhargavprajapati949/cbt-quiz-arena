@@ -101,6 +101,94 @@ test.describe('Home Import & Test Configuration (Suites 1 & 2)', () => {
     guard.assertClean([/status of 404/i])
   })
 
+  test('smart Load/Refresh button and banner refresh icon bypass cache without polluting share link', async ({ page }) => {
+    const guard = attachConsoleGuard(page)
+    const v1 = buildSampleQuiz({ title: 'Cached Quiz V1', duration: 10 })
+    const v2 = buildSampleQuiz({
+      title: 'Updated Quiz V2',
+      duration: 15,
+      questions: [
+        ...v1.questions,
+        { id: 5, topic: 'Bonus', question: 'Extra question?', options: { A: 'Yes', B: 'No' }, answer: 'A' },
+      ],
+    })
+
+    const seenUrls: string[] = []
+    let version = 1
+    await page.route('https://api.npoint.io/test-quiz-cache*', (route) => {
+      seenUrls.push(route.request().url())
+      const payload = version === 1 ? v1 : v2
+      route.fulfill({
+        status: 200,
+        headers: {
+          'cache-control': 'max-age=3600, public',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      })
+    })
+
+    await page.route('https://signed.example.com/quiz.json*', (route) => {
+      const reqUrl = route.request().url()
+      if (reqUrl.includes('_t=')) {
+        route.fulfill({ status: 403, statusText: 'Forbidden', body: 'Extra param rejected' })
+        return
+      }
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(v2),
+      })
+    })
+
+    await page.goto('/')
+    await page.getByRole('tab', { name: 'From Link' }).click()
+
+    const urlInput = page.locator('#quiz-link-input')
+    await urlInput.fill('https://api.npoint.io/test-quiz-cache')
+    await expect(page.getByRole('button', { name: 'Load Quiz' })).toBeVisible()
+    await page.getByRole('button', { name: 'Load Quiz' }).click()
+
+    // Initial load succeeded -> button swaps to Refresh, banner shows Fetched at + subtle Refresh icon
+    await expect(page.locator('#test-name')).toHaveValue('Cached Quiz V1')
+    await expect(page.getByText('4 questions')).toBeVisible()
+    await expect(page.getByText(/Fetched at /)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Load Quiz' })).toBeHidden()
+    expect(seenUrls[0]).toBe('https://api.npoint.io/test-quiz-cache')
+
+    // Update remote JSON to v2 (same URL) and click smart Refresh -> busts CDN cache via ?_t=
+    version = 2
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(page.locator('#test-name')).toHaveValue('Updated Quiz V2')
+    await expect(page.getByText('5 questions')).toBeVisible()
+    expect(seenUrls[1]).toMatch(/^https:\/\/api\.npoint\.io\/test-quiz-cache\?_t=\d+$/)
+
+    // Shareable link stays completely clean (no _t=)
+    await expect(page.getByText('#/?test=https%3A%2F%2Fapi.npoint.io%2Ftest-quiz-cache')).toBeVisible()
+    expect(await page.getByText(/_t=/).count()).toBe(0)
+
+    // Banner Refresh icon also works from another tab (Upload File)
+    await page.getByRole('tab', { name: 'Upload File' }).click()
+    await page.getByRole('button', { name: 'Refresh latest version from link' }).click()
+    await expect(page.getByText('5 questions')).toBeVisible()
+    expect(seenUrls).toHaveLength(3)
+    expect(seenUrls[2]).toMatch(/^https:\/\/api\.npoint\.io\/test-quiz-cache\?_t=\d+$/)
+    await expectNoHorizontalOverflow(page, 'home link refresh banner')
+
+    // Signed URL rejecting _t with 403 falls back seamlessly on Refresh
+    await page.getByRole('tab', { name: 'From Link' }).click()
+    await urlInput.fill('https://signed.example.com/quiz.json?sig=abc')
+    await expect(page.getByRole('button', { name: 'Load Quiz' })).toBeVisible()
+    await page.getByRole('button', { name: 'Load Quiz' }).click()
+    await expect(page.locator('#test-name')).toHaveValue('Updated Quiz V2')
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(page.locator('#test-name')).toHaveValue('Updated Quiz V2')
+    await expect(page.getByText(/HTTP 403/)).toBeHidden()
+
+    guard.assertClean([/status of 403/i])
+  })
+
   test('validates Paste JSON syntax, code fences, schema rules, and loads automatically', async ({ page }) => {
     const guard = attachConsoleGuard(page)
     await page.goto('/')

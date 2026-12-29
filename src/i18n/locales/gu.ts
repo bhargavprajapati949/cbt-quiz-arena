@@ -51,6 +51,8 @@ export const gu: TranslationDict<typeof en> = {
     importTabsAria: 'ક્વિઝ ઉમેરવાની રીતો',
     loadedBanner: '"{label}" લોડ થયું — {count} {unit}',
     sourcePrefix: 'સ્રોત: {url}',
+    fetchedAt: '{time} વાગ્યે લાવેલું',
+    refreshLoadedQuiz: 'લિંકમાંથી નવીનતમ સંસ્કરણ લાવો',
     clearLoadedQuiz: 'લોડ થયેલી ક્વિઝ દૂર કરો',
     sourceDemoQuiz: 'ડેમો ક્વિઝ',
     sourcePastedJson: 'પેસ્ટ કરેલું JSON',
@@ -74,6 +76,8 @@ export const gu: TranslationDict<typeof en> = {
       label: 'ક્વિઝ JSON URL',
       loadQuiz: 'ક્વિઝ લોડ કરો',
       loading: 'લોડ થઈ રહ્યું છે...',
+      refreshQuiz: 'રિફ્રેશ',
+      refreshing: 'રિફ્રેશ થઈ રહ્યું છે...',
       emptyHint:
         'કોઈપણ જાહેર JSON લિંક (અથવા GitHub ફાઇલ URL) પેસ્ટ કરીને સીધી શેર કરવા યોગ્ય ટેસ્ટ લિંક બનાવો.',
       githubConvertedHint:

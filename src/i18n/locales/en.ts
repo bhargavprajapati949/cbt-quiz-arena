@@ -48,6 +48,8 @@ export const en = {
     importTabsAria: 'Quiz input methods',
     loadedBanner: 'Loaded "{label}" — {count} {unit}',
     sourcePrefix: 'Source: {url}',
+    fetchedAt: 'Fetched at {time}',
+    refreshLoadedQuiz: 'Refresh latest version from link',
     clearLoadedQuiz: 'Clear loaded quiz',
     sourceDemoQuiz: 'Demo Quiz',
     sourcePastedJson: 'Pasted JSON',
@@ -71,6 +73,8 @@ export const en = {
       label: 'Quiz JSON URL',
       loadQuiz: 'Load Quiz',
       loading: 'Loading...',
+      refreshQuiz: 'Refresh',
+      refreshing: 'Refreshing...',
       emptyHint:
         'Paste any public JSON link (or a GitHub file URL) to load it and generate a shareable direct test link.',
       githubConvertedHint:

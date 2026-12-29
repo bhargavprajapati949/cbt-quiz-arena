@@ -55,6 +55,7 @@ import {
   PauseCircle,
   Timer,
   Send,
+  RefreshCw,
 } from 'lucide-vue-next'
 
 const DEMO_QUIZ_URL =
@@ -93,6 +94,7 @@ const quizData = ref<QuizConfig | null>(null)
 const activeSourceMethod = ref<QuizInputMethodId | null>(null)
 const sourceLabel = ref<string>('')
 const loadedRemoteUrl = ref<string>('')
+const loadedRemoteFetchedAt = ref<number | null>(null)
 const remoteUrlInput = ref<string>('')
 
 const testName = ref<string>('')
@@ -263,6 +265,7 @@ const activeMethodProps = computed(() => {
     case 'link':
       return {
         url: remoteUrlInput.value,
+        loadedUrl: loadedRemoteUrl.value,
         isLoading: isRemoteLoading.value,
         errorMessage: remoteFetchError.value,
       }
@@ -389,6 +392,9 @@ const applyLoadedQuiz = (payload: LoadedQuizPayload) => {
     sourceLabel.value = payload.sourceLabel
   }
   loadedRemoteUrl.value = payload.sourceUrl ?? ''
+  if (payload.methodId !== 'link') {
+    loadedRemoteFetchedAt.value = null
+  }
   demoFetchError.value = ''
 
   if (payload.methodId !== 'link') {
@@ -415,6 +421,7 @@ const handleLoadDemoQuiz = async () => {
     activeSourceMethod.value = null
     sourceLabel.value = ''
     loadedRemoteUrl.value = ''
+    loadedRemoteFetchedAt.value = null
     remoteFetchError.value = ''
     testName.value = config.title ?? 'Demo Quiz'
     if (config.duration) {
@@ -459,6 +466,7 @@ const clearLoadedQuiz = () => {
   activeSourceMethod.value = null
   sourceLabel.value = ''
   loadedRemoteUrl.value = ''
+  loadedRemoteFetchedAt.value = null
   testName.value = ''
   marksPerQuestion.value = DEFAULT_MARKS_PER_QUESTION
   negativeMarks.value = DEFAULT_NEGATIVE_MARKS
@@ -480,11 +488,14 @@ const extractUrlLabel = (url: string): string => {
   }
 }
 
-const handleLoadUrl = async (url: string) => {
+const handleLoadUrl = async (url: string, forceFresh = false) => {
   const { normalized } = normalizeQuizUrl(url)
   remoteUrlInput.value = normalized
-  const config = await loadFromUrl(normalized)
+  const shouldForceFresh =
+    forceFresh || (loadedRemoteUrl.value !== '' && normalized === loadedRemoteUrl.value)
+  const config = await loadFromUrl(normalized, { forceFresh: shouldForceFresh })
   if (config) {
+    loadedRemoteFetchedAt.value = Date.now()
     applyLoadedQuiz({
       methodId: 'link',
       config,
@@ -492,6 +503,11 @@ const handleLoadUrl = async (url: string) => {
       sourceUrl: normalized,
     })
   }
+}
+
+const handleRefreshLoadedRemote = async () => {
+  if (!loadedRemoteUrl.value || isRemoteLoading.value) return
+  await handleLoadUrl(loadedRemoteUrl.value, true)
 }
 
 const checkAndLoadRemoteQuiz = async () => {
@@ -869,17 +885,48 @@ const copyPrompt = async () => {
               >
                 {{ tf(m.home.sourcePrefix, { url: loadedRemoteUrl }) }}
               </p>
+              <p
+                v-if="loadedRemoteUrl && loadedRemoteFetchedAt !== null"
+                class="text-[11px] text-green-700/75 dark:text-green-400/75 mt-0.5"
+              >
+                {{ tf(m.home.fetchedAt, { time: formatTime(loadedRemoteFetchedAt) }) }}
+              </p>
+              <p
+                v-if="loadedRemoteUrl && activeMethodId !== 'link' && remoteFetchError && !isRemoteLoading"
+                class="text-xs text-red-600 dark:text-red-400 flex items-start gap-1 mt-1"
+              >
+                <AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <span>{{ remoteFetchError }}</span>
+              </p>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="h-6 w-6 shrink-0 rounded-full text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-900/50"
-              :aria-label="m.home.clearLoadedQuiz"
-              @click="clearLoadedQuiz"
-            >
-              <X class="h-3.5 w-3.5" />
-            </Button>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button
+                v-if="loadedRemoteUrl"
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6 rounded-full text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-900/50"
+                :disabled="isRemoteLoading"
+                :aria-label="m.home.refreshLoadedQuiz"
+                :title="m.home.refreshLoadedQuiz"
+                @click="handleRefreshLoadedRemote"
+              >
+                <RefreshCw
+                  class="h-3.5 w-3.5"
+                  :class="isRemoteLoading ? 'animate-spin' : ''"
+                />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6 rounded-full text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-900/50"
+                :aria-label="m.home.clearLoadedQuiz"
+                @click="clearLoadedQuiz"
+              >
+                <X class="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

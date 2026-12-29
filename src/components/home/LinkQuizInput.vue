@@ -5,20 +5,22 @@ import { useI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { AlertTriangle, Check, Copy, Link, Loader2, X, Info } from 'lucide-vue-next'
+import { AlertTriangle, Check, Copy, Link, Loader2, RefreshCw, X, Info } from 'lucide-vue-next'
 
 const props = withDefaults(defineProps<{
   url: string
+  loadedUrl?: string
   isLoading?: boolean
   errorMessage?: string
 }>(), {
+  loadedUrl: '',
   isLoading: false,
   errorMessage: '',
 })
 
 const emit = defineEmits<{
   'update:url': [value: string]
-  loadUrl: [url: string]
+  loadUrl: [url: string, forceFresh: boolean]
   dismissError: []
 }>()
 
@@ -30,6 +32,9 @@ const copyError = ref<string>('')
 const urlMeta = computed(() => normalizeQuizUrl(props.url))
 const trimmedUrl = computed(() => urlMeta.value.normalized)
 const isValidHttpUrl = computed(() => /^https?:\/\/\S+$/i.test(trimmedUrl.value))
+const isSameAsLoaded = computed(
+  () => Boolean(trimmedUrl.value && props.loadedUrl && trimmedUrl.value === props.loadedUrl)
+)
 
 const shareableUrl = computed(() => {
   if (!isValidHttpUrl.value) return ''
@@ -38,7 +43,7 @@ const shareableUrl = computed(() => {
 
 const handleLoad = () => {
   if (!trimmedUrl.value || props.isLoading) return
-  emit('loadUrl', trimmedUrl.value)
+  emit('loadUrl', trimmedUrl.value, isSameAsLoaded.value)
 }
 
 const copyShareLink = async () => {
@@ -85,11 +90,19 @@ const copyShareLink = async () => {
             v-if="isLoading"
             class="h-4 w-4 animate-spin"
           />
+          <RefreshCw
+            v-else-if="isSameAsLoaded"
+            class="h-4 w-4"
+          />
           <Link
             v-else
             class="h-4 w-4"
           />
-          {{ isLoading ? m.home.linkInput.loading : m.home.linkInput.loadQuiz }}
+          {{
+            isLoading
+              ? (isSameAsLoaded ? m.home.linkInput.refreshing : m.home.linkInput.loading)
+              : (isSameAsLoaded ? m.home.linkInput.refreshQuiz : m.home.linkInput.loadQuiz)
+          }}
         </Button>
       </div>
 

@@ -51,6 +51,8 @@ export const hi: TranslationDict<typeof en> = {
     importTabsAria: 'क्विज़ जोड़ने के तरीके',
     loadedBanner: '"{label}" लोड हुआ — {count} {unit}',
     sourcePrefix: 'स्रोत: {url}',
+    fetchedAt: '{time} पर लोड किया गया',
+    refreshLoadedQuiz: 'लिंक से नवीनतम संस्करण लाएँ',
     clearLoadedQuiz: 'लोड किया गया क्विज़ हटाएँ',
     sourceDemoQuiz: 'डेमो क्विज़',
     sourcePastedJson: 'पेस्ट किया गया JSON',
@@ -74,6 +76,8 @@ export const hi: TranslationDict<typeof en> = {
       label: 'क्विज़ JSON URL',
       loadQuiz: 'क्विज़ लोड करें',
       loading: 'लोड हो रहा है...',
+      refreshQuiz: 'रिफ़्रेश',
+      refreshing: 'रिफ़्रेश हो रहा है...',
       emptyHint:
         'कोई भी सार्वजनिक JSON लिंक (या GitHub फ़ाइल URL) पेस्ट करें और सीधा शेयर करने योग्य टेस्ट लिंक पाएँ।',
       githubConvertedHint:
