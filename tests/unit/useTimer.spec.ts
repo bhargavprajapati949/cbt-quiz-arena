@@ -188,4 +188,101 @@ describe('useTimer', () => {
     expect(saveOrUpdateMock).toHaveBeenCalledWith(expect.objectContaining({ overtimeSec: 0 }))
     mounted.app.unmount()
   })
+
+  it('handles explicit pauseTest, resumeTest, overtime pause, 00:00 race, guards, and backward clock clamp', async () => {
+    const { useTestSessionStore } = await import('@/stores/testSession')
+    const { app, timerApi } = await mountTimer()
+    const store = useTestSessionStore()
+
+    // Early no-op when inactive or strict mode
+    timerApi.pauseTest()
+    timerApi.resumeTest()
+
+    store.isActive = true
+    store.isCompleted = false
+    store.hasSeenInstructions = true
+    store.config = { duration: 1, enableNegativeMarking: false, strictExamClock: true }
+    store.timeRemainingSec = 30
+    timerApi.pauseTest()
+    expect(store.isPaused).toBe(false)
+
+    // Flexible mode pause/resume
+    store.config.strictExamClock = false
+    store.questions = [{ id: 1, question: 'Q', options: { A: '1' }, answer: 'A' }]
+    store.attempts = { 1: { questionId: 1, selectedOption: 'A', textResponse: null, status: QuestionStatus.NOT_ANSWERED } }
+    store.timeRemainingSec = 40
+    store.endsAt = Date.now() + 40_000
+    timerApi.startTimer()
+
+    vi.advanceTimersByTime(10_000)
+    store.isInstructionsOpen = true
+    store.isSubmitDialogOpen = true
+    timerApi.pauseTest()
+    expect(store.isPaused).toBe(true)
+    expect(store.pauseCount).toBe(1)
+    expect(store.isInstructionsOpen).toBe(false)
+    expect(store.isSubmitDialogOpen).toBe(false)
+    expect(store.endsAt).toBeUndefined()
+    expect(store.timeRemainingSec).toBe(30)
+    expect(store.attempts[1].selectedOption).toBe('A') // unsaved selection preserved
+
+    // Second pauseTest while already paused is a no-op
+    timerApi.pauseTest()
+    expect(store.pauseCount).toBe(1)
+
+    // Advancing clock + visibility/focus while paused does NOT deduct time
+    vi.advanceTimersByTime(60_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('focus'))
+    timerApi.startTimer()
+    expect(store.timeRemainingSec).toBe(30)
+
+    // Resume accumulates totalPausedSec (60s) and restores endsAt
+    timerApi.resumeTest()
+    expect(store.isPaused).toBe(false)
+    expect(store.pausedAt).toBeUndefined()
+    expect(store.totalPausedSec).toBe(60)
+    expect(store.endsAt).toBe(Date.now() + 30_000)
+
+    // Calling resumeTest when not paused is a no-op
+    timerApi.resumeTest()
+
+    // Backward system clock while paused clamps delta >= 0
+    timerApi.pauseTest()
+    store.pausedAt = Date.now() + 50_000
+    timerApi.resumeTest()
+    expect(store.totalPausedSec).toBe(60)
+
+    // Race at 00:00:00 -> pauseTest syncs first, opens Time's Up!, and aborts pause
+    store.endsAt = Date.now() - 1000
+    timerApi.pauseTest()
+    expect(store.isTimeUpDialogOpen).toBe(true)
+    expect(store.isPaused).toBe(false)
+
+    // Overtime pause & resume freezes +MM:SS cleanly
+    timerApi.continueInOvertime()
+    vi.advanceTimersByTime(12_000)
+    timerApi.pauseTest()
+    expect(store.isPaused).toBe(true)
+    expect(store.overtimeSec).toBe(12)
+    expect(store.pauseCount).toBe(3)
+    vi.advanceTimersByTime(20_000)
+    expect(store.overtimeSec).toBe(12)
+
+    // Submitting while paused flushes ongoing pause duration (20s) and clears pause flags
+    await timerApi.submitTest()
+    expect(store.isPaused).toBe(false)
+    expect(store.pausedAt).toBeUndefined()
+    expect(store.totalPausedSec).toBe(80)
+    expect(saveOrUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pauseCount: 3,
+        totalPausedSec: 80,
+        wasPausedOrResumed: true,
+        overtimeSec: 12,
+      })
+    )
+
+    app.unmount()
+  })
 })

@@ -314,4 +314,29 @@ describe('useSingleTabLock', () => {
     expect(m.lockApi.status.value).toBe('owner')
     m.app.unmount()
   })
+
+  it('includes isPaused in lock metadata and skips flushActiveSessionNow while paused', async () => {
+    vi.resetModules()
+    const mounted = await mountLock()
+    const { useTestSessionStore } = await import('@/stores/testSession')
+    const store = useTestSessionStore()
+    store.config.title = 'Paused Lock Quiz'
+    store.isActive = true
+    store.isCompleted = false
+    store.hasSeenInstructions = true
+    store.timeRemainingSec = 42
+    store.isPaused = true
+    await nextTick()
+
+    const raw = JSON.parse(localStorage.getItem('activeTabLock') || '{}') as { isPaused?: boolean }
+    expect(raw.isPaused).toBe(true)
+
+    const peer = new FakeBroadcastChannel('cbt-quiz-arena-tab-lock')
+    flushQuestionTimeMock.mockClear()
+    peer.postMessage({ type: 'CLAIM', from: 'peer-paused', info: { tabId: 'peer-paused', route: 'test', ts: Date.now() } })
+    expect(flushQuestionTimeMock).not.toHaveBeenCalled()
+    expect(store.timeRemainingSec).toBe(42)
+
+    mounted.app.unmount()
+  })
 })

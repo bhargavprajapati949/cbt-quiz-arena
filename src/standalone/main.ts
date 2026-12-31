@@ -50,6 +50,14 @@ if (initialPayload) {
       : 0
   store.overtimeAccepted = store.overtimeSec > 0
   store.wasPausedOrResumed = Boolean(initialPayload.wasPausedOrResumed)
+  store.pauseCount =
+    typeof initialPayload.pauseCount === 'number' && initialPayload.pauseCount > 0
+      ? initialPayload.pauseCount
+      : 0
+  store.totalPausedSec =
+    typeof initialPayload.totalPausedSec === 'number' && initialPayload.totalPausedSec > 0
+      ? initialPayload.totalPausedSec
+      : 0
   if (typeof initialPayload.isDarkMode === 'boolean') {
     store.isDarkMode = initialPayload.isDarkMode
   }

@@ -61,6 +61,10 @@ export interface SessionState {
   isCompleted: boolean;
   hasSeenInstructions: boolean;
   wasPausedOrResumed?: boolean;
+  isPaused?: boolean;
+  pausedAt?: number;
+  pauseCount?: number;
+  totalPausedSec?: number;
   endsAt?: number;
   config: SessionConfig;
   questions: RawQuestion[];
@@ -80,6 +84,8 @@ export interface ExportedResultPayload {
   timeRemainingSec?: number;
   overtimeSec?: number;
   wasPausedOrResumed?: boolean;
+  pauseCount?: number;
+  totalPausedSec?: number;
   config: SessionConfig;
   questions: RawQuestion[];
   attempts: Record<string | number, AttemptRecord>;
@@ -103,6 +109,8 @@ export interface HistoryEntryMeta {
   completedAt: string; // ISO string
   isFavorite: boolean;
   wasPausedOrResumed?: boolean;
+  pauseCount?: number;
+  totalPausedSec?: number;
   config: SessionConfig;
   questionCount: number;
   timeRemainingSec: number;
@@ -126,6 +134,8 @@ export interface InProgressDraftMeta {
   savedAt: string; // ISO string
   hasSeenInstructions: boolean;
   wasPausedOrResumed?: boolean;
+  pauseCount?: number;
+  totalPausedSec?: number;
   config: SessionConfig;
   questionCount: number;
   currentIndex: number;

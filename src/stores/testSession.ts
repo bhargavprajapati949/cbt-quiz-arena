@@ -60,6 +60,10 @@ export const useTestSessionStore = defineStore('testSession', () => {
   const isCompleted = ref<boolean>(false);
   const hasSeenInstructions = ref<boolean>(false);
   const wasPausedOrResumed = ref<boolean>(false);
+  const isPaused = ref<boolean>(false);
+  const pausedAt = ref<number | undefined>(undefined);
+  const pauseCount = ref<number>(0);
+  const totalPausedSec = ref<number>(0);
   const endsAt = ref<number | undefined>(undefined);
   const config = ref<SessionConfig>(createDefaultConfig());
   const questions = ref<RawQuestion[]>([]);
@@ -156,6 +160,10 @@ export const useTestSessionStore = defineStore('testSession', () => {
           isCompleted: boolean;
           hasSeenInstructions: boolean;
           wasPausedOrResumed: boolean;
+          isPaused: boolean;
+          pausedAt: number;
+          pauseCount: number;
+          totalPausedSec: number;
           endsAt: number;
           config: SessionConfig;
           questions: RawQuestion[];
@@ -170,6 +178,10 @@ export const useTestSessionStore = defineStore('testSession', () => {
         isCompleted.value = Boolean(parsed.isCompleted);
         hasSeenInstructions.value = Boolean(parsed.hasSeenInstructions);
         wasPausedOrResumed.value = Boolean(parsed.wasPausedOrResumed);
+        isPaused.value = Boolean(parsed.isPaused);
+        pausedAt.value = typeof parsed.pausedAt === 'number' ? parsed.pausedAt : undefined;
+        pauseCount.value = typeof parsed.pauseCount === 'number' && parsed.pauseCount > 0 ? parsed.pauseCount : 0;
+        totalPausedSec.value = typeof parsed.totalPausedSec === 'number' && parsed.totalPausedSec > 0 ? parsed.totalPausedSec : 0;
         endsAt.value = typeof parsed.endsAt === 'number' ? parsed.endsAt : undefined;
         config.value = parsed.config ? { ...createDefaultConfig(), ...parsed.config } : createDefaultConfig();
         questions.value = Array.isArray(parsed.questions) ? parsed.questions : [];
@@ -187,6 +199,10 @@ export const useTestSessionStore = defineStore('testSession', () => {
       isCompleted.value = false;
       hasSeenInstructions.value = false;
       wasPausedOrResumed.value = false;
+      isPaused.value = false;
+      pausedAt.value = undefined;
+      pauseCount.value = 0;
+      totalPausedSec.value = 0;
       endsAt.value = undefined;
       config.value = createDefaultConfig();
       questions.value = [];
@@ -217,6 +233,10 @@ export const useTestSessionStore = defineStore('testSession', () => {
     isCompleted.value = false;
     hasSeenInstructions.value = false;
     wasPausedOrResumed.value = false;
+    isPaused.value = false;
+    pausedAt.value = undefined;
+    pauseCount.value = 0;
+    totalPausedSec.value = 0;
     endsAt.value = undefined;
     config.value = createDefaultConfig();
     questions.value = [];
@@ -237,6 +257,10 @@ export const useTestSessionStore = defineStore('testSession', () => {
     isCompleted,
     hasSeenInstructions,
     wasPausedOrResumed,
+    isPaused,
+    pausedAt,
+    pauseCount,
+    totalPausedSec,
     endsAt,
     config,
     questions,

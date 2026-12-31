@@ -27,6 +27,8 @@ export interface AiReportInput {
   timeRemainingSec?: number
   overtimeSec?: number
   wasPausedOrResumed?: boolean
+  pauseCount?: number
+  totalPausedSec?: number
 }
 
 const formatTimestamp = (date: Date): string => {
@@ -98,7 +100,14 @@ export function buildAiFeedbackMarkdown(input: AiReportInput, now: Date = new Da
     summaryLines.push(`- **Overtime Used:** ${formatDurationSec(safeOvertimeSec)}`)
   }
 
-  if (input.wasPausedOrResumed) {
+  const safePauseCount =
+    typeof input.pauseCount === 'number' && input.pauseCount > 0 ? input.pauseCount : 0
+  const safeTotalPausedSec =
+    typeof input.totalPausedSec === 'number' && input.totalPausedSec > 0 ? input.totalPausedSec : 0
+  if (safePauseCount > 0) {
+    const durationPart = safeTotalPausedSec > 0 ? ` (total ${formatDurationSec(safeTotalPausedSec)})` : ''
+    summaryLines.push(`- **Timer Note:** Paused ${safePauseCount}×${durationPart} / resumed`)
+  } else if (input.wasPausedOrResumed) {
     summaryLines.push('- **Timer Note:** Paused / resumed after tab close or interruption')
   }
 

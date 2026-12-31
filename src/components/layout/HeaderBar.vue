@@ -1,16 +1,28 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useTestSessionStore } from '@/stores/testSession'
+import { useTimer } from '@/composables/useTimer'
 import { useI18n } from '@/i18n'
 import type { FontScale } from '@/types'
 import { Button } from '@/components/ui/button'
-import { Timer, FileText, Moon, Sun, LogOut, Info } from 'lucide-vue-next'
+import { Timer, FileText, Moon, Sun, LogOut, Info, Pause, PauseCircle } from 'lucide-vue-next'
 
 const store = useTestSessionStore()
+const { pauseTest } = useTimer()
 const { m, tf } = useI18n()
 
 const isOvertime = computed(
   () => Boolean(!store.config.strictExamClock && store.overtimeAccepted)
+)
+
+const canPause = computed(
+  () =>
+    store.isActive &&
+    !store.isCompleted &&
+    !store.config.strictExamClock &&
+    store.hasSeenInstructions &&
+    !store.isTimeUpDialogOpen &&
+    !store.isPaused
 )
 
 const formattedTime = computed(() => {
@@ -93,19 +105,40 @@ const fontLabelMap: Record<FontScale, string> = {
         <div
           v-if="store.isActive && !store.isCompleted"
           class="flex items-center gap-1 rounded-md border px-2 py-1 transition-colors"
-          :class="isOvertime
-            ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:border-orange-600 dark:text-orange-300'
-            : isLowTime
-              ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
-              : 'border-border bg-background'"
-          :aria-label="isOvertime ? m.test.overtimeElapsedAria : m.test.timeRemainingAria"
+          :class="store.isPaused
+            ? 'border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:border-amber-600 dark:text-amber-300'
+            : isOvertime
+              ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:border-orange-600 dark:text-orange-300'
+              : isLowTime
+                ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
+                : 'border-border bg-background'"
+          :aria-label="store.isPaused ? m.test.timerPausedAria : isOvertime ? m.test.overtimeElapsedAria : m.test.timeRemainingAria"
         >
-          <Timer class="h-3.5 w-3.5 shrink-0" />
+          <PauseCircle
+            v-if="store.isPaused"
+            class="h-3.5 w-3.5 shrink-0"
+          />
+          <Timer
+            v-else
+            class="h-3.5 w-3.5 shrink-0"
+          />
           <span class="text-xs font-mono font-bold tabular-nums">{{ formattedTime }}</span>
         </div>
 
         <div class="flex items-center gap-1 ml-auto">
           <Button
+            v-if="canPause"
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 rounded-md text-amber-700 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-amber-950/50"
+            :aria-label="m.test.pauseBtnAria"
+            @click="pauseTest"
+          >
+            <Pause class="h-4 w-4" />
+          </Button>
+          <Button
+            v-if="!store.isPaused"
             type="button"
             variant="ghost"
             size="icon"
@@ -116,6 +149,7 @@ const fontLabelMap: Record<FontScale, string> = {
             {{ fontLabelMap[store.fontScale] }}
           </Button>
           <Button
+            v-if="!store.isPaused"
             type="button"
             variant="ghost"
             size="icon"
@@ -126,7 +160,7 @@ const fontLabelMap: Record<FontScale, string> = {
             <Info class="h-4 w-4" />
           </Button>
           <Button
-            v-if="store.isActive && !store.isCompleted"
+            v-if="store.isActive && !store.isCompleted && !store.isPaused"
             type="button"
             variant="outline"
             size="sm"
@@ -165,6 +199,7 @@ const fontLabelMap: Record<FontScale, string> = {
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <!-- Font size toggle: segmented on md+, compact cycle button on smaller screens -->
         <div
+          v-if="!store.isPaused"
           class="hidden md:inline-flex items-center rounded-md border bg-muted/40 p-0.5"
           role="group"
           :aria-label="m.test.questionTextSizeAria"
@@ -185,6 +220,7 @@ const fontLabelMap: Record<FontScale, string> = {
           </button>
         </div>
         <Button
+          v-if="!store.isPaused"
           type="button"
           variant="ghost"
           size="icon"
@@ -197,6 +233,7 @@ const fontLabelMap: Record<FontScale, string> = {
 
         <!-- Instructions -->
         <Button
+          v-if="!store.isPaused"
           type="button"
           variant="ghost"
           size="sm"
@@ -208,24 +245,47 @@ const fontLabelMap: Record<FontScale, string> = {
           <span class="hidden lg:inline">{{ m.test.instructionsLabel }}</span>
         </Button>
 
+        <!-- Pause (Flexible Practice Mode only) -->
+        <Button
+          v-if="canPause"
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Pause"
+          class="h-9 px-2.5 lg:px-3 gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50 hover:border-amber-400 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/30"
+          @click="pauseTest"
+        >
+          <Pause class="h-4 w-4" />
+          <span class="hidden lg:inline">Pause</span>
+        </Button>
+
         <!-- Timer (only shown during active test) -->
         <div
           v-if="store.isActive && !store.isCompleted"
           class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors"
-          :class="isOvertime
-            ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:border-orange-600 dark:text-orange-300'
-            : isLowTime
-              ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
-              : 'border-border'"
-          :aria-label="isOvertime ? m.test.overtimeElapsedAria : m.test.timeRemainingAria"
+          :class="store.isPaused
+            ? 'border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:border-amber-600 dark:text-amber-300'
+            : isOvertime
+              ? 'border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:border-orange-600 dark:text-orange-300'
+              : isLowTime
+                ? 'border-red-500 bg-red-50 text-red-600 dark:bg-red-950/40 dark:border-red-600 dark:text-red-400'
+                : 'border-border'"
+          :aria-label="store.isPaused ? m.test.timerPausedAria : isOvertime ? m.test.overtimeElapsedAria : m.test.timeRemainingAria"
         >
-          <Timer class="h-4 w-4 shrink-0" />
+          <PauseCircle
+            v-if="store.isPaused"
+            class="h-4 w-4 shrink-0"
+          />
+          <Timer
+            v-else
+            class="h-4 w-4 shrink-0"
+          />
           <span class="text-sm font-mono font-bold tabular-nums">{{ formattedTime }}</span>
         </div>
 
         <!-- End Test button -->
         <Button
-          v-if="store.isActive && !store.isCompleted"
+          v-if="store.isActive && !store.isCompleted && !store.isPaused"
           type="button"
           variant="outline"
           size="sm"

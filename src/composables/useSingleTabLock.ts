@@ -18,6 +18,7 @@ export interface ActiveTabLockInfo {
   tabId: string
   route: string
   quizTitle?: string
+  isPaused?: boolean
   ts: number
 }
 
@@ -50,6 +51,7 @@ const readLock = (): ActiveTabLockInfo | null => {
       tabId: parsed.tabId,
       route: typeof parsed.route === 'string' ? parsed.route : 'home',
       quizTitle: typeof parsed.quizTitle === 'string' ? parsed.quizTitle : undefined,
+      isPaused: Boolean(parsed.isPaused),
       ts: parsed.ts,
     }
   } catch {
@@ -100,12 +102,13 @@ export function useSingleTabLock() {
       tabId: TAB_ID,
       route: routeName,
       ...(quizTitle ? { quizTitle } : {}),
+      ...(sessionStore.isActive && !sessionStore.isCompleted && sessionStore.isPaused ? { isPaused: true } : {}),
       ts: Date.now(),
     }
   }
 
   const flushActiveSessionNow = () => {
-    if (!sessionStore.isActive || sessionStore.isCompleted) return
+    if (!sessionStore.isActive || sessionStore.isCompleted || sessionStore.isPaused) return
     flushQuestionTime()
     if (sessionStore.hasSeenInstructions && sessionStore.endsAt && !sessionStore.isTimeUpDialogOpen) {
       const deltaMs = sessionStore.endsAt - Date.now()
@@ -369,7 +372,7 @@ export function useSingleTabLock() {
 
   // Keep lock metadata fresh while this tab owns the session.
   watch(
-    [() => route.name, () => sessionStore.config.title, () => sessionStore.isActive],
+    [() => route.name, () => sessionStore.config.title, () => sessionStore.isActive, () => sessionStore.isPaused],
     () => {
       if (status.value === 'owner') {
         writeLock(buildLockInfo())

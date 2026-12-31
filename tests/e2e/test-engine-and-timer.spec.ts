@@ -10,6 +10,7 @@ import {
   dismissInitialInstructions,
   expectNoHorizontalOverflow,
   openSubmitDialog,
+  readDownloadAsUtf8,
   selectMcqOption,
   uploadQuizViaFile,
 } from './helpers'
@@ -290,6 +291,138 @@ test.describe('CBT Test Engine & Timer / Overtime (Suites 3 & 4)', () => {
     await expect(page.getByRole('heading', { name: 'Discard In-Progress Test?' })).toBeHidden()
     await expect(page.getByText('Empty Draft')).toBeHidden()
 
+    guard.assertClean()
+  })
+
+  test('supports explicit Pause & Resume in Flexible mode (incl. Overtime, reload, Save for Later, End Test, P shortcut) and hides Pause in Strict mode', async ({ page }, testInfo) => {
+    const guard = attachConsoleGuard(page)
+    await page.clock.install({ time: new Date('2026-12-25T10:00:00Z') })
+    await page.goto('/')
+
+    // 1) Strict mode: Pause button hidden and P shortcut ignored
+    await uploadQuizViaFile(page, buildSampleQuiz({ title: 'Strict No Pause', duration: 5 }), 'strict-nopause.json')
+    await page.locator('#strict-exam-clock').check()
+    await page.getByText('Advanced Settings').click()
+    await page.getByLabel('Enable keyboard shortcuts').check()
+    await page.getByRole('button', { name: 'Start Test' }).click()
+    await dismissInitialInstructions(page)
+    const pauseBtn = page.getByRole('button', { name: /^Pause( test)?$/ }).filter({ visible: true })
+    await expect(pauseBtn).toHaveCount(0)
+    await page.keyboard.press('p')
+    await expect(page.getByTestId('exam-paused-overlay')).toBeHidden()
+
+    // 2) Flexible mode with keyboard shortcuts enabled
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Discard & Start New' }).click()
+    await uploadQuizViaFile(page, buildShortTimerQuiz({ title: 'Pause Resume Quiz' }), 'pause-resume.json')
+    await page.locator('#strict-exam-clock').uncheck()
+    await page.getByText('Advanced Settings').click()
+    await page.getByLabel('Enable keyboard shortcuts').check()
+    await page.getByRole('button', { name: 'Start Test' }).click()
+
+    // Hidden before dismissing initial Instructions modal
+    await expect(pauseBtn).toHaveCount(0)
+    await dismissInitialInstructions(page)
+
+    // Visible in Flexible mode; check header fits cleanly on mobile/desktop
+    await expect(pauseBtn).toBeVisible()
+    await expectNoHorizontalOverflow(page, 'test active with pause button')
+
+    // Select unsaved option A on Q1, run 10s, then click Pause
+    await selectMcqOption(page, 'A')
+    await page.clock.fastForward(10_000)
+    await pauseBtn.click()
+
+    // Overlay visible, question text completely unmounted from DOM
+    const overlay = page.getByTestId('exam-paused-overlay')
+    await expect(overlay).toBeVisible()
+    await expect(overlay.getByRole('heading', { name: 'Exam Paused' })).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('2 + 2 = ?')
+    await expectNoHorizontalOverflow(page, 'exam paused overlay')
+
+    // Header timer shows frozen aria label; Pause/Font/Instructions/End Test hidden; Dark Mode works
+    await expect(page.getByLabel('Timer paused').filter({ visible: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'View test instructions' }).filter({ visible: true })).toHaveCount(0)
+    const darkToggle = page.getByRole('button', { name: /Switch to dark mode/ }).filter({ visible: true })
+    await darkToggle.click()
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await page.getByRole('button', { name: /Switch to light mode/ }).filter({ visible: true }).click()
+
+    // Capture frozen remaining seconds
+    const pausedTimeText = (await overlay.getByText(/Time remaining: 00:\d{2}/).textContent()) ?? ''
+    const pausedSecMatch = /00:(\d{2})/.exec(pausedTimeText)
+    expect(pausedSecMatch).not.toBeNull()
+    const frozenSec = Number(pausedSecMatch![1])
+
+    // While paused: advance clock 30s, press B / Enter / m / c -> stays frozen and overlay visible
+    await page.clock.fastForward(30_000)
+    await page.keyboard.press('b')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('m')
+    await page.keyboard.press('c')
+    await expect(overlay.getByText(`Time remaining: 00:${String(frozenSec).padStart(2, '0')}`)).toBeVisible()
+
+    // Reload /#/test while paused -> stays on Exam Paused overlay with zero question flash
+    await page.reload()
+    await expect(overlay).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('2 + 2 = ?')
+    await expect(overlay.getByText(`Time remaining: 00:${String(frozenSec).padStart(2, '0')}`)).toBeVisible()
+
+    // End Test inside overlay -> Submit Test? -> Return to Test stays paused
+    await overlay.getByRole('button', { name: 'End Test' }).click()
+    await expect(page.getByRole('heading', { name: 'Submit Test?' })).toBeVisible()
+    await page.getByRole('button', { name: 'Return to Test' }).click()
+    await expect(overlay).toBeVisible()
+
+    // Toggle resume via keyboard P -> unsaved option A is STILL selected
+    await page.keyboard.press('p')
+    await expect(overlay).toBeHidden()
+    await expect(page.getByRole('radio', { name: /^A\./ })).toBeChecked()
+
+    // Home recovery modal recognizes manual pause
+    await page.keyboard.press('p')
+    await expect(overlay).toBeVisible()
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Test Paused' })).toBeVisible()
+    await expect(page.getByText('Timer paused by you.')).toBeVisible()
+    await page.getByRole('button', { name: 'Resume Test' }).click()
+    await expect(overlay).toBeHidden()
+
+    // Save for Later from overlay parks draft with isPaused: false -> Resume enters active question directly
+    await pauseBtn.click()
+    await overlay.getByRole('button', { name: 'Save for Later' }).click()
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(page.getByText('Paused').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Resume', exact: true }).click()
+    await expect(page).toHaveURL(/#\/test/)
+    await expect(overlay).toBeHidden()
+
+    // Pause during Overtime
+    await page.clock.fastForward(60_000)
+    await expect(page.getByRole('heading', { name: "Time's Up!" })).toBeVisible()
+    await expect(pauseBtn).toHaveCount(0)
+    await page.getByRole('button', { name: 'Continue in Overtime' }).click()
+    await page.clock.fastForward(15_000)
+    await pauseBtn.click()
+    await expect(overlay.getByText(/Overtime: \+00:(1[5-9]|2\d)/)).toBeVisible()
+    await page.clock.fastForward(25_000)
+    await overlay.getByRole('button', { name: 'Resume in Overtime' }).click()
+    await expect(overlay).toBeHidden()
+
+    // Submit & verify Result pill + AI Markdown export include pause telemetry
+    await completeTestFromHeader(page)
+    await expect(page.getByText(/Paused \d+×/)).toBeVisible()
+    await page.getByRole('button', { name: 'Export result options' }).click()
+    const mdPromise = page.waitForEvent('download')
+    await page.getByRole('menuitem', { name: /Download text summary/ }).click()
+    const mdDownload = await mdPromise
+    const mdPath = await mdDownload.path()
+    expect(mdPath).toBeTruthy()
+    const mdText = await readDownloadAsUtf8(mdPath!)
+    expect(mdText).toMatch(/- \*\*Timer Note:\*\* Paused \d+×/)
+
+    // Keep unused warning quiet in case lint cares about testInfo
+    expect(testInfo.project.name).toBeTruthy()
     guard.assertClean()
   })
 })

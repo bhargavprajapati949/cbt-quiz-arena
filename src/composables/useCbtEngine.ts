@@ -65,7 +65,7 @@ export function useCbtEngine() {
 
   const startQuestionTimer = () => {
     const q = getCurrentQuestion();
-    if (!q || !store.isActive || store.isCompleted || !store.hasSeenInstructions) return;
+    if (!q || !store.isActive || store.isCompleted || !store.hasSeenInstructions || store.isPaused) return;
     if (activeQuestionId !== null && activeQuestionId !== q.id) {
       flushQuestionTime();
     }
@@ -197,6 +197,10 @@ export function useCbtEngine() {
     store.isCompleted = false;
     store.hasSeenInstructions = false;
     store.wasPausedOrResumed = false;
+    store.isPaused = false;
+    store.pausedAt = undefined;
+    store.pauseCount = 0;
+    store.totalPausedSec = 0;
     store.endsAt = undefined;
     const trimmedTitle = config.title?.trim();
     const rawMarks = extraConfig?.marksPerQuestion ?? config.marksPerQuestion;

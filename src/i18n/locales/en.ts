@@ -104,9 +104,9 @@ export const en = {
       negativeErrorMax: 'Cannot exceed marks per question ({max}).',
       strictClockLabel: 'Strict exam clock',
       strictClockShortHint:
-        'Off: pauses if closed and offers overtime at 00:00. On: keeps running & auto-submits.',
+        'Off: includes a Pause button, pauses if closed & offers overtime at 00:00. On: no pause & auto-submits.',
       strictClockDesc:
-        'When off (default — Flexible Practice), closing the tab or choosing Resume Later pauses your timer, and at 00:00:00 you can choose to Submit Test or Continue in Overtime. When on (Real Exam Mode), the countdown keeps running even while closed and auto-submits at 00:00:00 with no overtime allowed.',
+        'When off (default — Flexible Practice), you get a Pause button inside the test, closing the tab or choosing Resume Later pauses your timer, and at 00:00:00 you can choose to Submit Test or Continue in Overtime. When on (Real Exam Mode), pausing is disabled, the countdown keeps running even while closed, and the test auto-submits at 00:00:00 with no overtime allowed.',
       advancedTitle: 'Advanced Settings',
       customizedBadge: '{count} customized',
       advAllowOtherLabel: 'Allow custom "Other" answer on MCQs',
@@ -155,11 +155,14 @@ export const en = {
     recovery: {
       expiredTitle: 'Test Time Expired',
       timeUpTitle: 'Time Limit Reached',
+      pausedTitle: 'Test Paused',
       inProgressTitle: 'In-Progress Session Detected',
       expiredDesc:
         'The timer for {title} ended while you were away. Submit now to see your result, or discard it.',
       timeUpDesc:
         'Your configured {duration} {unit} limit for {title} was reached. Submit now or continue in overtime.',
+      pausedDesc:
+        'Your test for {title} is paused with the timer stopped. Resume when ready, or save it in Recent Attempts.',
       inProgressDesc:
         'You have an unfinished session for {title}. Choose Resume Later to save it in Recent Attempts.',
       strictExpiredAt: 'Your strict exam clock expired at {time}.',
@@ -168,7 +171,9 @@ export const en = {
       timeRemainingLabel: 'Time remaining: {time}',
       notStartedNote: 'Instructions not started yet — full duration available.',
       overtimeStartsNote: 'Overtime starts from 00:00 if you choose to continue.',
+      overtimeUserPausedNote: 'Overtime paused by you.',
       overtimePausedNote: 'Overtime paused when tab closed.',
+      timerUserPausedNote: 'Timer paused by you.',
       timerPausedNote: 'Timer paused when tab closed.',
       strictRunningNote: 'Timer keeps running until {time} (strict exam clock).',
       discard: 'Discard',
@@ -254,6 +259,8 @@ export const en = {
     summaryDefault: 'Another CBT Quiz Arena tab is currently open.',
     summaryTestNamed: 'Active test open: "{title}".',
     summaryTestUnnamed: 'An active test is currently open in the other tab.',
+    summaryTestPausedNamed: 'Active test open (Paused): "{title}".',
+    summaryTestPausedUnnamed: 'An active test (Paused) is currently open in the other tab.',
     summaryResultNamed: 'Result page open: "{title}".',
     summaryResultUnnamed: 'A result page is currently open in the other tab.',
     summaryHome: 'The home page is currently open in the other tab.',
@@ -265,6 +272,16 @@ export const en = {
   test: {
     overtimeElapsedAria: 'Overtime elapsed',
     timeRemainingAria: 'Time remaining',
+    timerPausedAria: 'Timer paused',
+    pauseBtnAria: 'Pause test',
+    paused: {
+      title: 'Exam Paused',
+      desc: 'Your timer is stopped and your progress is safely saved on this device. Question content is hidden while paused.',
+      timeRemaining: 'Time remaining: {time}',
+      overtimeElapsed: 'Overtime: {time}',
+      answeredCount: 'Answered: {answered} / {total}',
+      saveDraftFailed: 'Could not save this test for later.',
+    },
     changeFontSizeAria: 'Change font size (current: {scale})',
     questionTextSizeAria: 'Question text size',
     fontSizeAria: 'Font size {label}',
@@ -323,7 +340,7 @@ export const en = {
       timerStrict:
         'The countdown timer in the top bar shows the remaining time. When it reaches 00:00:00, your test will be submitted automatically. Closing the tab or choosing Resume Later does not pause the timer.',
       timerFlexible:
-        'The countdown timer in the top bar shows the remaining time. When it reaches 00:00:00, you can choose to Submit Test or Continue in Overtime. Closing the tab or choosing Resume Later pauses your timer.',
+        'The countdown timer in the top bar shows the remaining time. You can click Pause anytime to stop the timer and hide the question. When it reaches 00:00:00, you can choose to Submit Test or Continue in Overtime. Closing the tab or choosing Resume Later also pauses your timer.',
       timerStartNote: 'The timer starts only after you click I Understand — Begin Test.',
       markingWithNeg:
         'Marking scheme: +{marks} for each correct MCQ, -{neg} for each incorrect MCQ, and 0 for unattempted questions.',
@@ -349,6 +366,7 @@ export const en = {
       scPrev: 'Previous',
       scMark: 'Mark & Next',
       scClear: 'Clear Response',
+      scPause: 'Pause / Resume',
       scInstructions: 'Instructions',
       beginBtn: 'I Understand — Begin Test',
       closeBtn: 'Close Instructions',
@@ -358,6 +376,8 @@ export const en = {
     pageTitleSuffix: 'Result',
     overtimePill: '+{time} overtime',
     resumedPill: 'Timer paused / resumed',
+    pausedTelemetryPill: 'Paused {count}× ({time})',
+    pausedCountOnlyPill: 'Paused {count}×',
     savedExportedOn: 'Saved interactive result exported on {date}',
     retryMissed: 'Retry Incorrect & Skipped ({count})',
     retakeFull: 'Retake Full Quiz',

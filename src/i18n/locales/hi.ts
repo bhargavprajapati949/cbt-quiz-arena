@@ -107,9 +107,9 @@ export const hi: TranslationDict<typeof en> = {
       negativeErrorMax: 'प्रति प्रश्न अंक ({max}) से अधिक नहीं हो सकते।',
       strictClockLabel: 'कठोर परीक्षा घड़ी (Strict clock)',
       strictClockShortHint:
-        'बंद: टैब बंद होने पर पॉज़ होगा और 00:00 पर ओवरटाइम मिलेगा। चालू: समय चलता रहेगा और स्वतः सबमिट होगा।',
+        'बंद: Pause बटन मिलता है, टैब बंद होने पर पॉज़ होगा और 00:00 पर ओवरटाइम मिलेगा। चालू: बिना पॉज़ समय चलता रहेगा और स्वतः सबमिट होगा।',
       strictClockDesc:
-        'बंद रहने पर (डिफ़ॉल्ट — लचीला अभ्यास), टैब बंद करने या Resume Later चुनने पर टाइमर पॉज़ हो जाता है, और 00:00:00 पर आप Submit Test या Continue in Overtime चुन सकते हैं। चालू रहने पर (वास्तविक परीक्षा मोड), टैब बंद रहने पर भी समय चलता रहता है और 00:00:00 पर बिना ओवरटाइम के स्वतः सबमिट हो जाता है।',
+        'बंद रहने पर (डिफ़ॉल्ट — लचीला अभ्यास), टेस्ट में Pause बटन उपलब्ध रहता है, टैब बंद करने या Resume Later चुनने पर टाइमर पॉज़ हो जाता है, और 00:00:00 पर आप Submit Test या Continue in Overtime चुन सकते हैं। चालू रहने पर (वास्तविक परीक्षा मोड), पॉज़ अक्षम रहता है, टैब बंद रहने पर भी समय चलता रहता है और 00:00:00 पर बिना ओवरटाइम के स्वतः सबमिट हो जाता है।',
       advancedTitle: 'उन्नत सेटिंग्स',
       customizedBadge: '{count} बदले गए',
       advAllowOtherLabel: 'MCQ में कस्टम "Other" उत्तर की अनुमति दें',
@@ -158,11 +158,14 @@ export const hi: TranslationDict<typeof en> = {
     recovery: {
       expiredTitle: 'टेस्ट का समय समाप्त हो गया',
       timeUpTitle: 'समय सीमा समाप्त हो गई',
+      pausedTitle: 'टेस्ट पॉज़ है',
       inProgressTitle: 'अधूरा टेस्ट सत्र मिला',
       expiredDesc:
         '{title} का समय आपके जाने के बाद समाप्त हो गया। परिणाम देखने के लिए अभी सबमिट करें या इसे हटाएँ।',
       timeUpDesc:
         '{title} के लिए निर्धारित {duration} {unit} की सीमा समाप्त हो गई। अभी सबमिट करें या ओवरटाइम में जारी रखें।',
+      pausedDesc:
+        '{title} के लिए टेस्ट टाइमर रोककर पॉज़ किया गया है। तैयार होने पर जारी रखें या हाल के प्रयासों में सहेजें।',
       inProgressDesc:
         '{title} के लिए एक अधूरा सत्र मौजूद है। हाल के प्रयासों में सहेजने के लिए Resume Later चुनें।',
       strictExpiredAt: 'आपकी कठोर परीक्षा घड़ी {time} बजे समाप्त हो गई।',
@@ -171,7 +174,9 @@ export const hi: TranslationDict<typeof en> = {
       timeRemainingLabel: 'शेष समय: {time}',
       notStartedNote: 'निर्देश अभी शुरू नहीं हुए हैं — पूरा समय उपलब्ध है।',
       overtimeStartsNote: 'जारी रखने पर ओवरटाइम 00:00 से शुरू होगा।',
+      overtimeUserPausedNote: 'ओवरटाइम आपके द्वारा पॉज़ किया गया है।',
       overtimePausedNote: 'टैब बंद होने पर ओवरटाइम पॉज़ हो गया था।',
+      timerUserPausedNote: 'टाइमर आपके द्वारा पॉज़ किया गया है।',
       timerPausedNote: 'टैब बंद होने पर टाइमर पॉज़ हो गया था।',
       strictRunningNote: 'टाइमर {time} तक चलता रहेगा (कठोर परीक्षा घड़ी)।',
       discard: 'हटाएँ',
@@ -257,6 +262,8 @@ export const hi: TranslationDict<typeof en> = {
     summaryDefault: 'एक अन्य CBT Quiz Arena टैब अभी खुला है।',
     summaryTestNamed: 'सक्रिय टेस्ट खुला है: "{title}"।',
     summaryTestUnnamed: 'दूसरे टैब में एक सक्रिय टेस्ट खुला है।',
+    summaryTestPausedNamed: 'सक्रिय टेस्ट खुला है (पॉज़): "{title}"।',
+    summaryTestPausedUnnamed: 'दूसरे टैब में एक सक्रिय टेस्ट (पॉज़) खुला है।',
     summaryResultNamed: 'परिणाम पृष्ठ खुला है: "{title}"।',
     summaryResultUnnamed: 'दूसरे टैब में एक परिणाम पृष्ठ खुला है।',
     summaryHome: 'दूसरे टैब में होम पृष्ठ खुला है।',
@@ -268,6 +275,16 @@ export const hi: TranslationDict<typeof en> = {
   test: {
     overtimeElapsedAria: 'बीता हुआ ओवरटाइम',
     timeRemainingAria: 'शेष समय',
+    timerPausedAria: 'टाइमर पॉज़ है',
+    pauseBtnAria: 'टेस्ट पॉज़ करें',
+    paused: {
+      title: 'परीक्षा पॉज़ है',
+      desc: 'आपका टाइमर रुका हुआ है और आपकी प्रगति इस डिवाइस पर सुरक्षित है। पॉज़ के दौरान प्रश्न छिपा रहता है।',
+      timeRemaining: 'शेष समय: {time}',
+      overtimeElapsed: 'ओवरटाइम: {time}',
+      answeredCount: 'उत्तर दिए: {answered} / {total}',
+      saveDraftFailed: 'यह टेस्ट बाद के लिए सहेजा नहीं जा सका।',
+    },
     changeFontSizeAria: 'फ़ॉन्ट आकार बदलें (वर्तमान: {scale})',
     questionTextSizeAria: 'प्रश्न पाठ आकार',
     fontSizeAria: 'फ़ॉन्ट आकार {label}',
@@ -326,7 +343,7 @@ export const hi: TranslationDict<typeof en> = {
       timerStrict:
         'ऊपर बार में काउंट-डाउन टाइमर शेष समय दिखाता है। 00:00:00 होते ही आपका टेस्ट स्वतः सबमिट हो जाएगा। टैब बंद करने या Resume Later चुनने से टाइमर नहीं रुकता।',
       timerFlexible:
-        'ऊपर बार में काउंट-डाउन टाइमर शेष समय दिखाता है। 00:00:00 होने पर आप Submit Test या Continue in Overtime चुन सकते हैं। टैब बंद करने या Resume Later चुनने पर टाइमर पॉज़ हो जाता है।',
+        'ऊपर बार में काउंट-डाउन टाइमर शेष समय दिखाता है। आप कभी भी Pause पर क्लिक करके टाइमर रोक सकते हैं और प्रश्न छिपा सकते हैं। 00:00:00 होने पर आप Submit Test या Continue in Overtime चुन सकते हैं। टैब बंद करने या Resume Later चुनने पर भी टाइमर पॉज़ हो जाता है।',
       timerStartNote: 'I Understand — Begin Test पर क्लिक करने के बाद ही टाइमर शुरू होगा।',
       markingWithNeg:
         'अंक योजना: प्रत्येक सही MCQ पर +{marks} अंक, प्रत्येक गलत MCQ पर -{neg} अंक कटेंगे और बिना उत्तर दिए गए प्रश्न पर 0 अंक।',
@@ -352,6 +369,7 @@ export const hi: TranslationDict<typeof en> = {
       scPrev: 'Previous',
       scMark: 'Mark & Next',
       scClear: 'Clear Response',
+      scPause: 'Pause / Resume',
       scInstructions: 'निर्देश',
       beginBtn: 'I Understand — Begin Test',
       closeBtn: 'Close Instructions',
@@ -361,6 +379,8 @@ export const hi: TranslationDict<typeof en> = {
     pageTitleSuffix: 'परिणाम',
     overtimePill: '+{time} ओवरटाइम',
     resumedPill: 'टाइमर पॉज़ / पुनः शुरू',
+    pausedTelemetryPill: '{count}× पॉज़ ({time})',
+    pausedCountOnlyPill: '{count}× पॉज़',
     savedExportedOn: 'सहेजा गया इंटरैक्टिव परिणाम (एक्सपोर्ट तिथि: {date})',
     retryMissed: 'गलत और छोड़े गए पुनः दें ({count})',
     retakeFull: 'पूरा क्विज़ पुनः दें',

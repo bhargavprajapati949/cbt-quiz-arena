@@ -211,6 +211,7 @@ const handleAction = () => {
             <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">←</kbd> {{ m.test.instructions.scPrev }}</span>
             <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">M</kbd> {{ m.test.instructions.scMark }}</span>
             <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">C</kbd> {{ m.test.instructions.scClear }}</span>
+            <span v-if="!store.config.strictExamClock"><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">P</kbd> {{ m.test.instructions.scPause }}</span>
             <span><kbd class="px-1.5 py-0.5 rounded border bg-background text-foreground font-mono">?</kbd> {{ m.test.instructions.scInstructions }}</span>
           </div>
         </section>

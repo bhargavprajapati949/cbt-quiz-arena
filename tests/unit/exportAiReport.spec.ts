@@ -99,6 +99,26 @@ describe('buildAiFeedbackMarkdown', () => {
     expect(missingTimeMd).toContain('- **Duration Configured:** 15 min')
     expect(missingTimeMd).not.toContain('- **Time Spent:**')
     expect(missingTimeMd).toContain('Incorrect: None | Unattempted: Q1 | Marked for Review: None')
+
+    const telemetryMd = buildAiFeedbackMarkdown({
+      config: { title: 'Paused Test', duration: 10, enableNegativeMarking: false },
+      questions: [{ id: 1, question: 'Q', options: {}, answer: '' }],
+      attempts: {},
+      wasPausedOrResumed: true,
+      pauseCount: 2,
+      totalPausedSec: 195,
+    })
+    expect(telemetryMd).toContain('- **Timer Note:** Paused 2× (total 3m 15s) / resumed')
+
+    const countOnlyMd = buildAiFeedbackMarkdown({
+      config: { title: 'Paused Quick', duration: 10, enableNegativeMarking: false },
+      questions: [{ id: 1, question: 'Q', options: {}, answer: '' }],
+      attempts: {},
+      wasPausedOrResumed: true,
+      pauseCount: 1,
+      totalPausedSec: 0,
+    })
+    expect(countOnlyMd).toContain('- **Timer Note:** Paused 1× / resumed')
   })
 
   it('downloads Markdown file and copies Markdown to clipboard', async () => {

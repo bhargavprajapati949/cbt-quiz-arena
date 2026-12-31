@@ -12,7 +12,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import SubmitConfirmationDialog from '@/components/test/SubmitConfirmationDialog.vue'
 import { Send } from 'lucide-vue-next'
 
 const isSheetOpen = defineModel<boolean>('open', { default: false })
@@ -87,9 +86,6 @@ const openSubmitDialog = () => {
 </script>
 
 <template>
-  <!-- Global Submit Dialog (rendered once, outside both desktop/mobile layouts) -->
-  <SubmitConfirmationDialog />
-
   <!-- Desktop Sidebar -->
   <aside
     :aria-label="m.test.paletteTitle"

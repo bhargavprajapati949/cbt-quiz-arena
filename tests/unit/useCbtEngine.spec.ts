@@ -150,4 +150,27 @@ describe('useCbtEngine', () => {
     engine.discardTest()
     expect(store.isActive).toBe(false)
   })
+
+  it('guards startQuestionTimer when paused and resets pause telemetry on initializeTest', () => {
+    const store = useTestSessionStore()
+    const engine = useCbtEngine()
+
+    engine.initializeTest(sampleQuiz, false)
+    store.hasSeenInstructions = true
+    store.isPaused = true
+    store.pausedAt = Date.now()
+    store.pauseCount = 2
+    store.totalPausedSec = 45
+
+    engine.startQuestionTimer()
+    vi.advanceTimersByTime(15_000)
+    engine.flushQuestionTime()
+    expect(store.attempts[1].timeSpentSec ?? 0).toBe(0)
+
+    engine.initializeTest(sampleQuiz, true)
+    expect(store.isPaused).toBe(false)
+    expect(store.pausedAt).toBeUndefined()
+    expect(store.pauseCount).toBe(0)
+    expect(store.totalPausedSec).toBe(0)
+  })
 })

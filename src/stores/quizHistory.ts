@@ -41,6 +41,8 @@ export interface SaveAttemptInput {
   overtimeSec?: number
   completedAt?: string
   wasPausedOrResumed?: boolean
+  pauseCount?: number
+  totalPausedSec?: number
   manualScores?: Record<string | number, number | undefined>
 }
 
@@ -55,6 +57,8 @@ export interface SaveDraftInput {
   overtimeAccepted?: boolean
   hasSeenInstructions: boolean
   wasPausedOrResumed?: boolean
+  pauseCount?: number
+  totalPausedSec?: number
   endsAt?: number
   savedAt?: string
 }
@@ -149,6 +153,9 @@ const normalizeEntryMeta = (raw: HistoryEntryMeta): HistoryEntryMeta => ({
   ...raw,
   isFavorite: Boolean(raw.isFavorite),
   wasPausedOrResumed: Boolean(raw.wasPausedOrResumed),
+  pauseCount: typeof raw.pauseCount === 'number' && raw.pauseCount > 0 ? raw.pauseCount : 0,
+  totalPausedSec:
+    typeof raw.totalPausedSec === 'number' && raw.totalPausedSec > 0 ? raw.totalPausedSec : 0,
   questionCount: typeof raw.questionCount === 'number' ? raw.questionCount : 0,
   overtimeSec: typeof raw.overtimeSec === 'number' && raw.overtimeSec > 0 ? raw.overtimeSec : 0,
 })
@@ -157,6 +164,9 @@ const normalizeDraftMeta = (raw: InProgressDraftMeta): InProgressDraftMeta => ({
   ...raw,
   hasSeenInstructions: Boolean(raw.hasSeenInstructions),
   wasPausedOrResumed: Boolean(raw.wasPausedOrResumed),
+  pauseCount: typeof raw.pauseCount === 'number' && raw.pauseCount > 0 ? raw.pauseCount : 0,
+  totalPausedSec:
+    typeof raw.totalPausedSec === 'number' && raw.totalPausedSec > 0 ? raw.totalPausedSec : 0,
   questionCount: typeof raw.questionCount === 'number' ? raw.questionCount : 0,
   currentIndex: typeof raw.currentIndex === 'number' ? raw.currentIndex : 0,
   timeRemainingSec: typeof raw.timeRemainingSec === 'number' ? raw.timeRemainingSec : 0,
@@ -304,6 +314,12 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
       )
       const safeOvertime =
         typeof input.overtimeSec === 'number' && input.overtimeSec > 0 ? input.overtimeSec : 0
+      const safePauseCount =
+        typeof input.pauseCount === 'number' && input.pauseCount > 0 ? input.pauseCount : 0
+      const safeTotalPausedSec =
+        typeof input.totalPausedSec === 'number' && input.totalPausedSec > 0
+          ? input.totalPausedSec
+          : 0
 
       if (!storageAvailable.value) {
         lastSaveError.value = unavailableDbMessage()
@@ -333,6 +349,19 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
                     wasPausedOrResumed: Boolean(
                       input.wasPausedOrResumed ?? existingRaw.wasPausedOrResumed
                     ),
+                    pauseCount:
+                      typeof input.pauseCount === 'number' && input.pauseCount > 0
+                        ? input.pauseCount
+                        : typeof existingRaw.pauseCount === 'number' && existingRaw.pauseCount > 0
+                          ? existingRaw.pauseCount
+                          : 0,
+                    totalPausedSec:
+                      typeof input.totalPausedSec === 'number' && input.totalPausedSec > 0
+                        ? input.totalPausedSec
+                        : typeof existingRaw.totalPausedSec === 'number' &&
+                            existingRaw.totalPausedSec > 0
+                          ? existingRaw.totalPausedSec
+                          : 0,
                     config: clonedConfig,
                     questionCount: clonedQuestions.length,
                     timeRemainingSec: input.timeRemainingSec,
@@ -344,6 +373,8 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
                     completedAt: input.completedAt ?? new Date().toISOString(),
                     isFavorite: false,
                     wasPausedOrResumed: Boolean(input.wasPausedOrResumed),
+                    pauseCount: safePauseCount,
+                    totalPausedSec: safeTotalPausedSec,
                     config: clonedConfig,
                     questionCount: clonedQuestions.length,
                     timeRemainingSec: input.timeRemainingSec,
@@ -430,6 +461,12 @@ export const useQuizHistoryStore = defineStore('quizHistory', () => {
           input.wasPausedOrResumed ||
           (isPaused && (input.timeRemainingSec > 0 || Boolean(input.overtimeAccepted)))
         ),
+        pauseCount:
+          typeof input.pauseCount === 'number' && input.pauseCount > 0 ? input.pauseCount : 0,
+        totalPausedSec:
+          typeof input.totalPausedSec === 'number' && input.totalPausedSec > 0
+            ? input.totalPausedSec
+            : 0,
         config: clonedConfig,
         questionCount: clonedQuestions.length,
         currentIndex: Math.min(Math.max(0, input.currentIndex), Math.max(0, clonedQuestions.length - 1)),

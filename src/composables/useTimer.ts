@@ -38,9 +38,15 @@ export function useTimer() {
 
   const submitTest = async () => {
     if (store.isCompleted) return;
+    if (store.isPaused && typeof store.pausedAt === 'number') {
+      store.totalPausedSec =
+        (store.totalPausedSec ?? 0) + Math.max(0, Math.round((Date.now() - store.pausedAt) / 1000));
+    }
     stopQuestionTimer();
     stopTimer();
     store.isCompleted = true;
+    store.isPaused = false;
+    store.pausedAt = undefined;
     store.isSubmitDialogOpen = false;
     store.isInstructionsOpen = false;
     store.isTimeUpDialogOpen = false;
@@ -56,12 +62,14 @@ export function useTimer() {
       timeRemainingSec: store.timeRemainingSec,
       overtimeSec: store.overtimeAccepted ? store.overtimeSec : 0,
       wasPausedOrResumed: store.wasPausedOrResumed,
+      pauseCount: store.pauseCount,
+      totalPausedSec: store.totalPausedSec,
     });
     router.push('/result');
   };
 
   const syncRemainingTime = () => {
-    if (!store.isActive || store.isCompleted || !store.hasSeenInstructions) return;
+    if (!store.isActive || store.isCompleted || !store.hasSeenInstructions || store.isPaused) return;
     if (!store.config.strictExamClock && store.isTimeUpDialogOpen) return;
 
     if (!store.endsAt) {
@@ -119,7 +127,7 @@ export function useTimer() {
   const startTimer = () => {
     if (timer.value) clearInterval(timer.value);
 
-    if (!store.isActive || store.isCompleted || !store.hasSeenInstructions) {
+    if (!store.isActive || store.isCompleted || !store.hasSeenInstructions || store.isPaused) {
       return;
     }
 
@@ -146,8 +154,51 @@ export function useTimer() {
     }, 1000);
   };
 
+  const pauseTest = () => {
+    if (
+      !store.isActive ||
+      store.isCompleted ||
+      store.config.strictExamClock ||
+      !store.hasSeenInstructions ||
+      store.isTimeUpDialogOpen ||
+      store.isPaused
+    ) {
+      return;
+    }
+    // Sync exact remaining/overtime seconds first; if hitting 00:00:00 opens Time's Up!, abort pause.
+    syncRemainingTime();
+    if (store.isCompleted || store.isTimeUpDialogOpen) return;
+
+    stopTimer();
+    pauseQuestionTimer();
+    store.endsAt = undefined;
+    store.isInstructionsOpen = false;
+    store.isSubmitDialogOpen = false;
+    store.isPaused = true;
+    store.pausedAt = Date.now();
+    store.wasPausedOrResumed = true;
+    store.pauseCount = (store.pauseCount ?? 0) + 1;
+  };
+
+  const resumeTest = () => {
+    if (!store.isPaused || !store.isActive || store.isCompleted) return;
+    if (typeof store.pausedAt === 'number') {
+      store.totalPausedSec =
+        (store.totalPausedSec ?? 0) + Math.max(0, Math.round((Date.now() - store.pausedAt) / 1000));
+    }
+    store.pausedAt = undefined;
+    store.isPaused = false;
+    store.endsAt = store.overtimeAccepted
+      ? Date.now() - Math.max(0, store.overtimeSec) * 1000
+      : Date.now() + Math.max(0, store.timeRemainingSec) * 1000;
+    startQuestionTimer();
+    startTimer();
+  };
+
   const continueInOvertime = () => {
     store.isTimeUpDialogOpen = false;
+    store.isPaused = false;
+    store.pausedAt = undefined;
     store.timeRemainingSec = 0;
     store.overtimeAccepted = true;
     store.endsAt =
@@ -164,6 +215,8 @@ export function useTimer() {
     startTimer,
     stopTimer,
     submitTest,
+    pauseTest,
+    resumeTest,
     continueInOvertime,
   };
 }

@@ -32,6 +32,11 @@ const otherTabSummary = computed<string>(() => {
   const title = props.otherTabInfo.quizTitle?.trim()
   switch (props.otherTabInfo.route) {
     case 'test':
+      if (props.otherTabInfo.isPaused) {
+        return title
+          ? tf(m.value.tabLock.summaryTestPausedNamed, { title })
+          : m.value.tabLock.summaryTestPausedUnnamed
+      }
       return title
         ? tf(m.value.tabLock.summaryTestNamed, { title })
         : m.value.tabLock.summaryTestUnnamed

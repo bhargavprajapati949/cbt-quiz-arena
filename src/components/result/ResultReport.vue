@@ -177,6 +177,21 @@ const overtimeLabel = computed<string | null>(() => {
   return sec > 0 ? formatDurationSec(sec) : null
 })
 
+const pausePillLabel = computed<string | null>(() => {
+  const count = store.pauseCount ?? 0
+  const sec = store.totalPausedSec ?? 0
+  if (count > 0) {
+    if (sec > 0) {
+      return tf(m.value.result.pausedTelemetryPill, {
+        count,
+        time: formatDurationSec(sec),
+      })
+    }
+    return tf(m.value.result.pausedCountOnlyPill, { count })
+  }
+  return store.wasPausedOrResumed ? m.value.result.resumedPill : null
+})
+
 const totalTimeSpentLabel = computed<string | null>(() => {
   const usedSec = computeTotalTimeSpentSec(
     store.config.duration,
@@ -265,6 +280,8 @@ const getAiReportInput = () => ({
   timeRemainingSec: store.timeRemainingSec,
   overtimeSec: store.overtimeSec,
   wasPausedOrResumed: store.wasPausedOrResumed,
+  pauseCount: store.pauseCount,
+  totalPausedSec: store.totalPausedSec,
 })
 
 const handleDownloadHtml = () => {
@@ -281,6 +298,8 @@ const handleDownloadHtml = () => {
         timeRemainingSec: store.timeRemainingSec,
         overtimeSec: store.overtimeSec,
         wasPausedOrResumed: store.wasPausedOrResumed,
+        pauseCount: store.pauseCount,
+        totalPausedSec: store.totalPausedSec,
         config: { ...store.config },
         questions: store.questions,
         attempts: store.attempts,
@@ -379,11 +398,11 @@ const handlePrint = () => {
               {{ tf(m.result.overtimePill, { time: overtimeLabel }) }}
             </span>
             <span
-              v-if="store.wasPausedOrResumed"
+              v-if="pausePillLabel"
               class="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
               <PauseCircle class="h-3 w-3 shrink-0" />
-              {{ m.result.resumedPill }}
+              {{ pausePillLabel }}
             </span>
             <p
               v-if="standalone && formattedExportDate"

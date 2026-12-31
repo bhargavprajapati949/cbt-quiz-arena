@@ -105,6 +105,8 @@ const handleDownloadHtml = async () => {
       timeRemainingSec: store.timeRemainingSec,
       overtimeSec: store.overtimeSec,
       wasPausedOrResumed: store.wasPausedOrResumed,
+      pauseCount: store.pauseCount,
+      totalPausedSec: store.totalPausedSec,
       config: { ...store.config },
       questions: store.questions,
       attempts: store.attempts,

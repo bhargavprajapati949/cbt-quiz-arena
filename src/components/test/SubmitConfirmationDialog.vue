@@ -32,7 +32,13 @@ const handleFinalSubmit = () => {
 const handleReturn = () => {
   store.isSubmitDialogOpen = false
   // If flexible mode reached 00:00:00 while Submit Test? was open, now show Time's Up!.
-  if (!store.config.strictExamClock && store.hasSeenInstructions && store.timeRemainingSec <= 0 && !store.overtimeAccepted) {
+  if (
+    !store.config.strictExamClock &&
+    store.hasSeenInstructions &&
+    !store.isPaused &&
+    store.timeRemainingSec <= 0 &&
+    !store.overtimeAccepted
+  ) {
     store.isTimeUpDialogOpen = true
   }
 }

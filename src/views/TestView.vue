@@ -9,11 +9,13 @@ import ActionBar from '@/components/layout/ActionBar.vue'
 import QuestionDisplay from '@/components/test/QuestionDisplay.vue'
 import PaletteDrawer from '@/components/test/PaletteDrawer.vue'
 import InstructionsDialog from '@/components/test/InstructionsDialog.vue'
+import SubmitConfirmationDialog from '@/components/test/SubmitConfirmationDialog.vue'
 import TimeUpDialog from '@/components/test/TimeUpDialog.vue'
+import ExamPausedOverlay from '@/components/test/ExamPausedOverlay.vue'
 
 const store = useTestSessionStore()
 const router = useRouter()
-const { startTimer } = useTimer()
+const { startTimer, pauseTest, resumeTest } = useTimer()
 const {
   startQuestionTimer,
   pauseQuestionTimer,
@@ -35,6 +37,15 @@ watch(
   }
 )
 
+watch(
+  () => store.isPaused,
+  (paused) => {
+    if (paused) {
+      isPaletteOpen.value = false
+    }
+  }
+)
+
 const handleBeginFromInstructions = () => {
   store.hasSeenInstructions = true
   store.isInstructionsOpen = false
@@ -44,7 +55,9 @@ const handleBeginFromInstructions = () => {
 }
 
 const handleVisibilityChange = () => {
-  if (!store.hasSeenInstructions || store.isCompleted || store.isTimeUpDialogOpen) return
+  if (!store.hasSeenInstructions || store.isCompleted || store.isTimeUpDialogOpen || store.isPaused) {
+    return
+  }
   if (document.hidden) {
     pauseQuestionTimer()
   } else {
@@ -69,12 +82,27 @@ const handleKeyDown = (event: KeyboardEvent) => {
     return
   }
 
+  const key = event.key
+  if (
+    key.toLowerCase() === 'p' &&
+    !store.config.strictExamClock &&
+    store.hasSeenInstructions
+  ) {
+    event.preventDefault()
+    if (store.isPaused) {
+      resumeTest()
+    } else {
+      pauseTest()
+    }
+    return
+  }
+
+  if (store.isPaused) return
+
   const q = store.questions[store.currentIndex]
   if (!q) return
   const attempt = store.attempts[q.id]
   const optionKeys = Object.keys(q.options)
-
-  const key = event.key
   if (key === '?') {
     event.preventDefault()
     store.isInstructionsOpen = true
@@ -136,7 +164,7 @@ onMounted(() => {
   if (!store.hasSeenInstructions) {
     isInitialInstructions.value = true
     store.isInstructionsOpen = true
-  } else {
+  } else if (!store.isPaused) {
     startTimer()
     if (!store.isTimeUpDialogOpen && !store.isCompleted) {
       startQuestionTimer()
@@ -158,17 +186,24 @@ onUnmounted(() => {
       :is-initial="isInitialInstructions"
       @begin="handleBeginFromInstructions"
     />
+    <SubmitConfirmationDialog />
     <TimeUpDialog />
 
     <div class="flex flex-1 overflow-hidden">
-      <!-- Main Question Area -->
+      <!-- Main Question Area (unmounted while paused for anti-peek, a11y, and print safety) -->
       <main class="flex-1 flex flex-col overflow-hidden">
-        <QuestionDisplay @open-palette="isPaletteOpen = true" />
-        <ActionBar />
+        <ExamPausedOverlay v-if="store.isPaused" />
+        <template v-else>
+          <QuestionDisplay @open-palette="isPaletteOpen = true" />
+          <ActionBar />
+        </template>
       </main>
 
       <!-- Desktop Palette Sidebar & Mobile Bottom Sheet -->
-      <PaletteDrawer v-model:open="isPaletteOpen" />
+      <PaletteDrawer
+        v-if="!store.isPaused"
+        v-model:open="isPaletteOpen"
+      />
     </div>
   </div>
 </template>

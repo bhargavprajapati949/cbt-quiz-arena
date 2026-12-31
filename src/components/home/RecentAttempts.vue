@@ -162,6 +162,10 @@ const stashActiveSessionIfAny = async (): Promise<boolean> => {
     isStrict && sessionStore.hasSeenInstructions && sessionStore.endsAt
       ? Math.max(0, Math.round((sessionStore.endsAt - Date.now()) / 1000))
       : sessionStore.timeRemainingSec
+  const pauseDelta =
+    sessionStore.isPaused && typeof sessionStore.pausedAt === 'number'
+      ? Math.max(0, Math.round((Date.now() - sessionStore.pausedAt) / 1000))
+      : 0
   const saved = await historyStore.saveDraft({
     id,
     config: sessionStore.config,
@@ -173,6 +177,8 @@ const stashActiveSessionIfAny = async (): Promise<boolean> => {
     overtimeAccepted: !isStrict && Boolean(sessionStore.overtimeAccepted),
     hasSeenInstructions: sessionStore.hasSeenInstructions,
     wasPausedOrResumed: sessionStore.wasPausedOrResumed || isPaused,
+    pauseCount: sessionStore.pauseCount,
+    totalPausedSec: (sessionStore.totalPausedSec ?? 0) + pauseDelta,
     endsAt: isStrict ? sessionStore.endsAt : undefined,
   })
   if (!saved.saved) {
@@ -211,6 +217,10 @@ const resumeDraft = async (draft: InProgressDraftMeta) => {
     sessionStore.isCompleted = false
     sessionStore.hasSeenInstructions = fullDraft.hasSeenInstructions
     sessionStore.wasPausedOrResumed = shouldMarkPaused
+    sessionStore.isPaused = false
+    sessionStore.pausedAt = undefined
+    sessionStore.pauseCount = fullDraft.pauseCount ?? 0
+    sessionStore.totalPausedSec = fullDraft.totalPausedSec ?? 0
     // Leave endsAt undefined in flexible mode so TestView restores exact remaining/overtime seconds.
     sessionStore.endsAt = isStrict ? fullDraft.endsAt : undefined
     sessionStore.config = clone(fullDraft.config)
@@ -251,6 +261,8 @@ const submitExpiredDraft = async (draft: InProgressDraftMeta) => {
       timeRemainingSec: 0,
       overtimeSec: 0,
       wasPausedOrResumed: fullDraft.wasPausedOrResumed,
+      pauseCount: fullDraft.pauseCount,
+      totalPausedSec: fullDraft.totalPausedSec,
     })
     if (!saved.saved) {
       actionError.value = saved.error || m.value.recent.errSaveCompleted
@@ -262,6 +274,10 @@ const submitExpiredDraft = async (draft: InProgressDraftMeta) => {
     sessionStore.isCompleted = true
     sessionStore.hasSeenInstructions = true
     sessionStore.wasPausedOrResumed = Boolean(fullDraft.wasPausedOrResumed)
+    sessionStore.isPaused = false
+    sessionStore.pausedAt = undefined
+    sessionStore.pauseCount = fullDraft.pauseCount ?? 0
+    sessionStore.totalPausedSec = fullDraft.totalPausedSec ?? 0
     sessionStore.endsAt = undefined
     sessionStore.config = clone(fullDraft.config)
     sessionStore.questions = clone(fullDraft.questions)
@@ -314,6 +330,10 @@ const viewResult = async (entry: HistoryEntryMeta) => {
     sessionStore.isCompleted = true
     sessionStore.hasSeenInstructions = true
     sessionStore.wasPausedOrResumed = Boolean(fullEntry.wasPausedOrResumed)
+    sessionStore.isPaused = false
+    sessionStore.pausedAt = undefined
+    sessionStore.pauseCount = fullEntry.pauseCount ?? 0
+    sessionStore.totalPausedSec = fullEntry.totalPausedSec ?? 0
     sessionStore.endsAt = undefined
     sessionStore.config = clone(fullEntry.config)
     sessionStore.questions = clone(fullEntry.questions)
@@ -670,6 +690,11 @@ const confirmDeleteFavorite = async () => {
               <span
                 v-if="entry.wasPausedOrResumed"
                 class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                :title="(entry.pauseCount ?? 0) > 0
+                  ? ((entry.totalPausedSec ?? 0) > 0
+                    ? tf(m.result.pausedTelemetryPill, { count: entry.pauseCount ?? 0, time: formatDurationSec(entry.totalPausedSec ?? 0) })
+                    : tf(m.result.pausedCountOnlyPill, { count: entry.pauseCount ?? 0 }))
+                  : undefined"
               >
                 <PauseCircle class="h-2.5 w-2.5" />
                 {{ m.recent.badgeResumed }}

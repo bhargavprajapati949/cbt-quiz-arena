@@ -71,6 +71,10 @@ describe('testSession store', () => {
         isCompleted: false,
         hasSeenInstructions: true,
         wasPausedOrResumed: true,
+        isPaused: true,
+        pausedAt: 99999,
+        pauseCount: 2,
+        totalPausedSec: 45,
         endsAt: 123456,
         config: { title: 'Saved', duration: 10, enableNegativeMarking: true },
         questions: [{ id: 1, question: 'Q', options: {}, answer: '' }],
@@ -85,16 +89,33 @@ describe('testSession store', () => {
     localStorage.setItem('fontScale', 'sm')
     store.rehydrateFromStorage()
     expect(store.currentAttemptId).toBe('att-1')
+    expect(store.isPaused).toBe(true)
+    expect(store.pausedAt).toBe(99999)
+    expect(store.pauseCount).toBe(2)
+    expect(store.totalPausedSec).toBe(45)
     expect(store.overtimeSec).toBe(12)
     expect(store.isDarkMode).toBe(false)
     expect(store.fontScale).toBe('sm')
 
     // Rehydrate snapshot with minimal/invalid fields
-    localStorage.setItem('testSession', JSON.stringify({ currentAttemptId: 99, endsAt: 'bad', overtimeSec: -5 }))
+    localStorage.setItem(
+      'testSession',
+      JSON.stringify({
+        currentAttemptId: 99,
+        endsAt: 'bad',
+        overtimeSec: -5,
+        pausedAt: 'bad',
+        pauseCount: -1,
+        totalPausedSec: -3,
+      })
+    )
     store.rehydrateFromStorage()
     expect(store.currentAttemptId).toBeNull()
     expect(store.endsAt).toBeUndefined()
     expect(store.overtimeSec).toBe(0)
+    expect(store.pausedAt).toBeUndefined()
+    expect(store.pauseCount).toBe(0)
+    expect(store.totalPausedSec).toBe(0)
 
     // Malformed JSON ignored safely
     localStorage.setItem('testSession', '{bad json')
@@ -105,10 +126,18 @@ describe('testSession store', () => {
     store.rehydrateFromStorage()
     expect(store.isActive).toBe(false)
 
-    // clearSession removes persisted key
+    // clearSession removes persisted key and resets pause fields
+    store.isPaused = true
+    store.pausedAt = 12345
+    store.pauseCount = 3
+    store.totalPausedSec = 90
     localStorage.setItem('testSession', '{}')
     store.clearSession()
     expect(localStorage.getItem('testSession')).toBeNull()
+    expect(store.isPaused).toBe(false)
+    expect(store.pausedAt).toBeUndefined()
+    expect(store.pauseCount).toBe(0)
+    expect(store.totalPausedSec).toBe(0)
 
     // Trigger fontScale watcher with persistence enabled (flush 'sm' first so 'lg' triggers a change)
     await nextTick()

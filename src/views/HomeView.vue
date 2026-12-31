@@ -344,6 +344,10 @@ const isResumeOvertime = computed(
     Boolean(store.overtimeAccepted)
 )
 
+const isResumePaused = computed(
+  () => !isStrictSession.value && store.hasSeenInstructions && Boolean(store.isPaused)
+)
+
 const formatClockSec = (total: number): string => {
   const safe = Math.max(0, Math.round(total))
   const hours = Math.floor(safe / 3600)
@@ -594,6 +598,12 @@ const startTest = () => {
 
 const resumeTest = () => {
   if (!isStrictSession.value && store.hasSeenInstructions) {
+    if (store.isPaused && typeof store.pausedAt === 'number') {
+      store.totalPausedSec =
+        (store.totalPausedSec ?? 0) + Math.max(0, Math.round((Date.now() - store.pausedAt) / 1000))
+    }
+    store.isPaused = false
+    store.pausedAt = undefined
     // Discard stale wall-clock deadline so TestView restores exact remaining/overtime seconds.
     store.endsAt = undefined
     store.wasPausedOrResumed = true
@@ -605,6 +615,8 @@ const resumeTest = () => {
 }
 
 const continueFromRecoveryOvertime = () => {
+  store.isPaused = false
+  store.pausedAt = undefined
   store.timeRemainingSec = 0
   store.overtimeAccepted = true
   store.overtimeSec = Math.max(0, store.overtimeSec)
@@ -618,6 +630,12 @@ const submitExpiredSession = async () => {
   isSavingResume.value = true
   resumeSaveError.value = ''
   try {
+    if (store.isPaused && typeof store.pausedAt === 'number') {
+      store.totalPausedSec =
+        (store.totalPausedSec ?? 0) + Math.max(0, Math.round((Date.now() - store.pausedAt) / 1000))
+    }
+    store.isPaused = false
+    store.pausedAt = undefined
     store.timeRemainingSec = 0
     store.overtimeSec = 0
     store.overtimeAccepted = false
@@ -634,6 +652,8 @@ const submitExpiredSession = async () => {
       timeRemainingSec: 0,
       overtimeSec: 0,
       wasPausedOrResumed: store.wasPausedOrResumed,
+      pauseCount: store.pauseCount,
+      totalPausedSec: store.totalPausedSec,
     })
     showResumeDialog.value = false
     router.push('/result')
@@ -648,6 +668,10 @@ const saveSessionForLater = async () => {
   resumeSaveError.value = ''
   try {
     const id = store.currentAttemptId || createAttemptId()
+    const pauseDelta =
+      store.isPaused && typeof store.pausedAt === 'number'
+        ? Math.max(0, Math.round((Date.now() - store.pausedAt) / 1000))
+        : 0
     const isPaused = !isStrictSession.value && store.hasSeenInstructions && (effectiveResumeRemainingSec.value > 0 || Boolean(store.overtimeAccepted))
     const saved = await historyStore.saveDraft({
       id,
@@ -660,6 +684,8 @@ const saveSessionForLater = async () => {
       overtimeAccepted: !isStrictSession.value && Boolean(store.overtimeAccepted),
       hasSeenInstructions: store.hasSeenInstructions,
       wasPausedOrResumed: store.wasPausedOrResumed || isPaused,
+      pauseCount: store.pauseCount,
+      totalPausedSec: (store.totalPausedSec ?? 0) + pauseDelta,
       endsAt: isStrictSession.value ? store.endsAt : undefined,
     })
     if (!saved.saved) {
@@ -1320,6 +1346,9 @@ const copyPrompt = async () => {
             <template v-else-if="isResumeTimeUpUndecided">
               {{ m.home.recovery.timeUpTitle }}
             </template>
+            <template v-else-if="isResumePaused">
+              {{ m.home.recovery.pausedTitle }}
+            </template>
             <template v-else>
               {{ m.home.recovery.inProgressTitle }}
             </template>
@@ -1334,6 +1363,9 @@ const copyPrompt = async () => {
                 unit: pluralUnit(store.config.duration, m.common.minuteOne, m.common.minuteMany),
                 title: store.config.title || m.common.quizDefault,
               }) }}
+            </template>
+            <template v-else-if="isResumePaused">
+              {{ tf(m.home.recovery.pausedDesc, { title: store.config.title || m.common.quizDefault }) }}
             </template>
             <template v-else>
               {{ tf(m.home.recovery.inProgressDesc, { title: store.config.title || m.common.quizDefault }) }}
@@ -1383,8 +1415,14 @@ const copyPrompt = async () => {
               <template v-else-if="isResumeTimeUpUndecided">
                 {{ m.home.recovery.overtimeStartsNote }}
               </template>
+              <template v-else-if="isResumeOvertime && isResumePaused">
+                {{ m.home.recovery.overtimeUserPausedNote }}
+              </template>
               <template v-else-if="isResumeOvertime">
                 {{ m.home.recovery.overtimePausedNote }}
+              </template>
+              <template v-else-if="isResumePaused">
+                {{ m.home.recovery.timerUserPausedNote }}
               </template>
               <template v-else-if="!isStrictSession">
                 {{ m.home.recovery.timerPausedNote }}
